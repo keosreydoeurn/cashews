@@ -1,0 +1,371 @@
+import Database from "better-sqlite3";
+import bcrypt from "bcryptjs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import fs from "node:fs";
+import "dotenv/config";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const databasePath = path.resolve(here, "..", process.env.DATABASE_PATH ?? "./data/kroya.sqlite");
+fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+
+export const db = new Database(databasePath);
+db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'admin')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    description TEXT NOT NULL,
+    price REAL NOT NULL CHECK (price >= 0),
+    image TEXT NOT NULL,
+    stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+    rating REAL NOT NULL DEFAULT 4.8,
+    package_sizes TEXT NOT NULL DEFAULT '[]',
+    package_prices TEXT NOT NULL DEFAULT '{}',
+    ingredients TEXT NOT NULL DEFAULT '',
+    nutrition TEXT NOT NULL DEFAULT '',
+    featured INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL DEFAULT 'pending',
+    subtotal REAL NOT NULL,
+    shipping REAL NOT NULL,
+    total REAL NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'USD',
+    payment_method TEXT NOT NULL,
+    shipping_address TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES products(id),
+    product_name TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_price REAL NOT NULL,
+    package_size TEXT
+  );
+  CREATE TABLE IF NOT EXISTS wholesale_inquiries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    company TEXT NOT NULL,
+    country TEXT NOT NULL,
+    quantity TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS addresses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipient TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL,
+    city TEXT NOT NULL,
+    country TEXT NOT NULL,
+    postal_code TEXT NOT NULL DEFAULT '',
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS discount_codes (
+    code TEXT PRIMARY KEY COLLATE NOCASE,
+    discount_type TEXT NOT NULL CHECK (discount_type IN ('percent', 'fixed')),
+    amount REAL NOT NULL CHECK (amount > 0),
+    minimum_subtotal REAL NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    expires_at TEXT,
+    max_redemptions INTEGER,
+    redemptions INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS product_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(product_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS contact_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS product_categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    description TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE IF NOT EXISTS product_batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    batch_code TEXT NOT NULL,
+    expiry_date TEXT,
+    quantity INTEGER NOT NULL CHECK (quantity >= 0),
+    remaining_quantity INTEGER NOT NULL CHECK (remaining_quantity >= 0),
+    reserved_quantity INTEGER NOT NULL DEFAULT 0 CHECK (reserved_quantity >= 0),
+    damaged_quantity INTEGER NOT NULL DEFAULT 0 CHECK (damaged_quantity >= 0),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(product_id, batch_code)
+  );
+  CREATE TABLE IF NOT EXISTS inventory_movements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL REFERENCES products(id),
+    batch_id INTEGER REFERENCES product_batches(id),
+    movement_type TEXT NOT NULL,
+    quantity_delta INTEGER NOT NULL,
+    reference_type TEXT NOT NULL DEFAULT '',
+    reference_id INTEGER,
+    notes TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS order_inventory_reservations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id),
+    batch_id INTEGER NOT NULL REFERENCES product_batches(id),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    status TEXT NOT NULL DEFAULT 'reserved',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(order_id, batch_id)
+  );
+  CREATE TABLE IF NOT EXISTS order_status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    changed_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+    method TEXT NOT NULL,
+    amount REAL NOT NULL CHECK (amount >= 0),
+    status TEXT NOT NULL DEFAULT 'unpaid',
+    reference TEXT NOT NULL DEFAULT '',
+    receipt_path TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    verified_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS payment_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    payment_id INTEGER NOT NULL REFERENCES payments(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    amount REAL NOT NULL,
+    reference TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    actor_id INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS refunds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    payment_id INTEGER NOT NULL REFERENCES payments(id),
+    amount REAL NOT NULL CHECK (amount > 0),
+    reference TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'recorded',
+    recorded_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS shipping_zones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    country TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    manual_quote INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS shipping_methods (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zone_id INTEGER NOT NULL REFERENCES shipping_zones(id),
+    name TEXT NOT NULL,
+    fee REAL NOT NULL CHECK (fee >= 0),
+    free_threshold REAL,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE IF NOT EXISTS marketing_campaigns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    starts_at TEXT,
+    ends_at TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS homepage_banners (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    subtitle TEXT NOT NULL DEFAULT '',
+    image_path TEXT NOT NULL DEFAULT '',
+    link_url TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
+  CREATE INDEX IF NOT EXISTS idx_order_items_product_id ON order_items(product_id);
+  CREATE INDEX IF NOT EXISTS idx_inventory_movements_product_id ON inventory_movements(product_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_batches_expiry ON product_batches(expiry_date);
+`);
+
+const ensureColumn = (table, column, definition) => {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((item) => item.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+};
+ensureColumn("products", "package_prices", "TEXT NOT NULL DEFAULT '{}'");
+ensureColumn("products", "discount_prices", "TEXT NOT NULL DEFAULT '{}'");
+ensureColumn("products", "images", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("products", "published", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("products", "stock_threshold", "INTEGER NOT NULL DEFAULT 10");
+ensureColumn("products", "reserved_stock", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("orders", "discount_code", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("orders", "discount_amount", "REAL NOT NULL DEFAULT 0");
+ensureColumn("orders", "tracking_number", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("orders", "stock_deducted", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("orders", "delivery_staff_name", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("orders", "delivery_staff_phone", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "account_status", "TEXT NOT NULL DEFAULT 'active'");
+
+db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
+const addOpeningBatch = db.prepare(`
+  INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity)
+  SELECT id, 'OPENING-' || id, stock, stock FROM products p
+  WHERE stock > 0 AND NOT EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id)
+`);
+addOpeningBatch.run();
+db.prepare(`
+  INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes)
+  SELECT b.product_id, b.id, 'opening', b.quantity, 'migration', 'Opening stock migrated from product inventory'
+  FROM product_batches b WHERE b.batch_code = 'OPENING-' || b.product_id
+    AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.batch_id = b.id)
+`).run();
+db.prepare(`
+  INSERT OR IGNORE INTO order_status_history (order_id, status, note)
+  SELECT id, status, 'Order status imported' FROM orders
+`).run();
+db.prepare(`
+  INSERT OR IGNORE INTO payments (order_id, method, amount, status)
+  SELECT id, payment_method, total, CASE WHEN payment_method = 'Cash on delivery' THEN 'unpaid' ELSE 'pending' END
+  FROM orders
+`).run();
+db.prepare(`
+  INSERT OR IGNORE INTO shipping_zones (name, country, active, manual_quote)
+  VALUES ('Cambodia', 'Cambodia', 1, 0), ('International', 'International', 0, 1)
+`).run();
+const cambodiaZone = db.prepare("SELECT id FROM shipping_zones WHERE name = 'Cambodia'").get();
+if (!db.prepare("SELECT id FROM shipping_methods WHERE zone_id = ? AND name = 'Cambodia Standard'").get(cambodiaZone.id)) {
+  db.prepare("INSERT INTO shipping_methods (zone_id, name, fee, free_threshold, active) VALUES (?, 'Cambodia Standard', 3.5, 50, 1)").run(cambodiaZone.id);
+}
+
+db.prepare(`
+  INSERT OR IGNORE INTO discount_codes (code, discount_type, amount, minimum_subtotal)
+  VALUES ('WELCOME10', 'percent', 10, 0), ('PANTRY5', 'fixed', 5, 30)
+`).run();
+
+db.prepare(`
+  UPDATE products
+  SET package_prices = CASE slug
+    WHEN 'kampong-thom-raw-cashews' THEN '{"250g":12.5,"500g":22,"1kg":40}'
+    WHEN 'honey-roasted-cashews' THEN '{"200g":14,"400g":26}'
+    WHEN 'sea-salt-cashews' THEN '{"200g":11,"500g":25}'
+    WHEN 'creamy-cashew-butter' THEN '{"250g":16,"500g":29}'
+    WHEN 'crunchy-cashew-butter' THEN '{"250g":17,"500g":31}'
+    WHEN 'cambodian-gift-box' THEN '{"3-piece":32,"5-piece":49}'
+    WHEN 'chocolate-cashew-butter' THEN '{"250g":18}'
+    WHEN 'family-snack-box' THEN '{"6-piece":39}'
+    ELSE package_prices
+  END
+  WHERE package_prices = '{}' OR package_prices IS NULL
+`).run();
+
+db.prepare(`
+  UPDATE products
+  SET image = CASE
+    WHEN slug = 'kampong-thom-raw-cashews' THEN '/images/cashew-raw-closeup.jpg'
+    WHEN slug = 'honey-roasted-cashews' THEN '/images/cashew-honey.jpg'
+    WHEN slug = 'sea-salt-cashews' THEN '/images/cashew-salted.jpg'
+    WHEN slug = 'creamy-cashew-butter' THEN '/images/cashew-butter.jpg'
+    WHEN slug = 'crunchy-cashew-butter' THEN '/images/cashew-butter-creamy.jpg'
+    WHEN slug = 'cambodian-gift-box' THEN '/images/cashew-box.jpg'
+    WHEN slug = 'chocolate-cashew-butter' THEN '/images/cashew-cacao.jpg'
+    WHEN slug = 'family-snack-box' THEN '/images/cashew-family.jpg'
+    WHEN lower(category) = 'cashew butter' THEN '/images/cashew-butter.jpg'
+    WHEN lower(category) = 'gift sets' THEN '/images/cashew-gift.jpg'
+    ELSE '/images/cashew-raw-bowl.jpg'
+  END
+  WHERE image LIKE 'https://images.unsplash.com/%' OR image LIKE '/images/cashew-%.svg'
+`).run();
+
+export function seedDatabase() {
+  const count = db.prepare("SELECT COUNT(*) AS count FROM products").get().count;
+  if (count === 0) {
+    const add = db.prepare(`
+      INSERT INTO products (slug, name, category, description, price, image, stock, rating, package_sizes, package_prices, ingredients, nutrition, featured)
+      VALUES (@slug, @name, @category, @description, @price, @image, @stock, @rating, @package_sizes, @package_prices, @ingredients, @nutrition, @featured)
+    `);
+    const products = [
+      ["kampong-thom-raw-cashews", "Kampong Thom Raw Cashews", "Cashew Nuts", "Naturally sweet, hand-selected raw cashews from Cambodia's fertile central plains.", 12.5, "/images/cashew-raw-closeup.jpg", 68, 4.9, ["250g", "500g", "1kg"], { "250g": 12.5, "500g": 22, "1kg": 40 }, "100% Cambodian raw cashews", "Per 30g: 170 kcal · Protein 5g · Healthy fats 14g", 1],
+      ["honey-roasted-cashews", "Honey Roasted Cashews", "Cashew Nuts", "Golden, gently roasted cashews finished with a delicate touch of local honey.", 14, "/images/cashew-honey.jpg", 42, 4.8, ["200g", "400g"], { "200g": 14, "400g": 26 }, "Cashews, Cambodian honey, sea salt", "Per 30g: 180 kcal · Protein 5g · Healthy fats 14g", 1],
+      ["sea-salt-cashews", "Mondulkiri Sea Salt Cashews", "Cashew Nuts", "A simple, satisfying crunch with a whisper of mineral-rich Cambodian sea salt.", 11, "/images/cashew-salted.jpg", 54, 4.7, ["200g", "500g"], { "200g": 11, "500g": 25 }, "Cashews, sea salt", "Per 30g: 175 kcal · Protein 5g · Healthy fats 14g", 1],
+      ["creamy-cashew-butter", "Creamy Cashew Butter", "Cashew Butter", "Slow-ground to silky perfection. Just cashews, with nothing else added.", 16, "/images/cashew-butter.jpg", 31, 5, ["250g", "500g"], { "250g": 16, "500g": 29 }, "100% roasted Cambodian cashews", "Per 30g: 190 kcal · Protein 6g · Healthy fats 16g", 1],
+      ["crunchy-cashew-butter", "Crunchy Cashew Butter", "Cashew Butter", "Creamy, slow-ground cashew butter with toasted pieces in every spoonful.", 17, "/images/cashew-butter-creamy.jpg", 26, 4.8, ["250g", "500g"], { "250g": 17, "500g": 31 }, "Roasted Cambodian cashews", "Per 30g: 190 kcal · Protein 6g · Healthy fats 16g", 0],
+      ["cambodian-gift-box", "Cambodian Harvest Gift Box", "Gift Sets", "A thoughtful collection of our favorite small-batch cashews, ready to share.", 32, "/images/cashew-box.jpg", 18, 4.9, ["3-piece", "5-piece"], { "3-piece": 32, "5-piece": 49 }, "Variety of Cambodian cashew products", "See individual product labels", 1],
+      ["chocolate-cashew-butter", "Cacao Cashew Butter", "Cashew Butter", "Roasted cashews meet rich cacao for a naturally indulgent breakfast spread.", 18, "/images/cashew-cacao.jpg", 21, 4.8, ["250g"], { "250g": 18 }, "Cashews, cacao, coconut sugar", "Per 30g: 195 kcal · Protein 5g · Healthy fats 15g", 0],
+      ["family-snack-box", "Family Snack Box", "Gift Sets", "A generous pantry-ready mix of roasted favorites for sharing at home.", 39, "/images/cashew-family.jpg", 12, 4.7, ["6-piece"], { "6-piece": 39 }, "Variety of Cambodian cashew products", "See individual product labels", 0]
+    ];
+    const insertMany = db.transaction((rows) => rows.forEach((row) => add.run({
+      slug: row[0], name: row[1], category: row[2], description: row[3], price: row[4], image: row[5],
+      stock: row[6], rating: row[7], package_sizes: JSON.stringify(row[8]), package_prices: JSON.stringify(row[9]),
+      ingredients: row[10], nutrition: row[11], featured: row[12]
+    })));
+    insertMany(products);
+  }
+
+  db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
+  const missingBatches = db.prepare(`
+    SELECT p.id, p.stock FROM products p
+    WHERE p.stock > 0 AND NOT EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id)
+  `).all();
+  for (const product of missingBatches) {
+    const batch = db.prepare("INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity) VALUES (?, ?, ?, ?)")
+      .run(product.id, `OPENING-${product.id}`, product.stock, product.stock);
+    db.prepare("INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes) VALUES (?, ?, 'opening', ?, 'seed', 'Initial catalog stock')")
+      .run(product.id, batch.lastInsertRowid, product.stock);
+  }
+
+  const adminEmail = process.env.ADMIN_EMAIL ?? "admin@kroyacashew.com";
+  const admin = db.prepare("SELECT id FROM users WHERE email = ?").get(adminEmail);
+  if (!admin) {
+    const adminPassword = process.env.ADMIN_PASSWORD;
+    if (!adminPassword) throw new Error("Set ADMIN_PASSWORD before initializing the admin account.");
+    db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')")
+      .run("KROYA Admin", adminEmail, bcrypt.hashSync(adminPassword, 12));
+  }
+}
