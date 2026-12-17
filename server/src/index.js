@@ -19,7 +19,7 @@ const app = express();
 const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "uploads");
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? "http://localhost:5173" }));
+app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? ["http://localhost:5173", "http://localhost:5174"] }));
 app.use(express.json({ limit: "100kb" }));
 app.use("/uploads", (_req, res, next) => {
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");

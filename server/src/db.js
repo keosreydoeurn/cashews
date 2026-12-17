@@ -324,13 +324,11 @@ db.prepare(`
 `).run();
 
 export function seedDatabase() {
-  const count = db.prepare("SELECT COUNT(*) AS count FROM products").get().count;
-  if (count === 0) {
-    const add = db.prepare(`
-      INSERT INTO products (slug, name, category, description, price, image, stock, rating, package_sizes, package_prices, ingredients, nutrition, featured)
+  const add = db.prepare(`
+      INSERT OR IGNORE INTO products (slug, name, category, description, price, image, stock, rating, package_sizes, package_prices, ingredients, nutrition, featured)
       VALUES (@slug, @name, @category, @description, @price, @image, @stock, @rating, @package_sizes, @package_prices, @ingredients, @nutrition, @featured)
     `);
-    const products = [
+  const products = [
       ["kampong-thom-raw-cashews", "Kampong Thom Raw Cashews", "Cashew Nuts", "Naturally sweet, hand-selected raw cashews from Cambodia's fertile central plains.", 12.5, "/images/cashew-raw-closeup.jpg", 68, 4.9, ["250g", "500g", "1kg"], { "250g": 12.5, "500g": 22, "1kg": 40 }, "100% Cambodian raw cashews", "Per 30g: 170 kcal · Protein 5g · Healthy fats 14g", 1],
       ["honey-roasted-cashews", "Honey Roasted Cashews", "Cashew Nuts", "Golden, gently roasted cashews finished with a delicate touch of local honey.", 14, "/images/cashew-honey.jpg", 42, 4.8, ["200g", "400g"], { "200g": 14, "400g": 26 }, "Cashews, Cambodian honey, sea salt", "Per 30g: 180 kcal · Protein 5g · Healthy fats 14g", 1],
       ["sea-salt-cashews", "Mondulkiri Sea Salt Cashews", "Cashew Nuts", "A simple, satisfying crunch with a whisper of mineral-rich Cambodian sea salt.", 11, "/images/cashew-salted.jpg", 54, 4.7, ["200g", "500g"], { "200g": 11, "500g": 25 }, "Cashews, sea salt", "Per 30g: 175 kcal · Protein 5g · Healthy fats 14g", 1],
@@ -338,15 +336,39 @@ export function seedDatabase() {
       ["crunchy-cashew-butter", "Crunchy Cashew Butter", "Cashew Butter", "Creamy, slow-ground cashew butter with toasted pieces in every spoonful.", 17, "/images/cashew-butter-creamy.jpg", 26, 4.8, ["250g", "500g"], { "250g": 17, "500g": 31 }, "Roasted Cambodian cashews", "Per 30g: 190 kcal · Protein 6g · Healthy fats 16g", 0],
       ["cambodian-gift-box", "Cambodian Harvest Gift Box", "Gift Sets", "A thoughtful collection of our favorite small-batch cashews, ready to share.", 32, "/images/cashew-box.jpg", 18, 4.9, ["3-piece", "5-piece"], { "3-piece": 32, "5-piece": 49 }, "Variety of Cambodian cashew products", "See individual product labels", 1],
       ["chocolate-cashew-butter", "Cacao Cashew Butter", "Cashew Butter", "Roasted cashews meet rich cacao for a naturally indulgent breakfast spread.", 18, "/images/cashew-cacao.jpg", 21, 4.8, ["250g"], { "250g": 18 }, "Cashews, cacao, coconut sugar", "Per 30g: 195 kcal · Protein 5g · Healthy fats 15g", 0],
-      ["family-snack-box", "Family Snack Box", "Gift Sets", "A generous pantry-ready mix of roasted favorites for sharing at home.", 39, "/images/cashew-family.jpg", 12, 4.7, ["6-piece"], { "6-piece": 39 }, "Variety of Cambodian cashew products", "See individual product labels", 0]
+      ["family-snack-box", "Family Snack Box", "Gift Sets", "A generous pantry-ready mix of roasted favorites for sharing at home.", 39, "/images/cashew-family.jpg", 12, 4.7, ["6-piece"], { "6-piece": 39 }, "Variety of Cambodian cashew products", "See individual product labels", 0],
+      ["smoked-paprika-cashews", "Smoked Paprika Cashews", "Cashew Nuts", "Roasted cashews dusted with warm smoked paprika for a gentle, savory glow.", 13.5, "/images/cashew-roast-tray.jpg", 38, 4.6, ["200g", "400g"], { "200g": 13.5, "400g": 25 }, "Cashews, smoked paprika, sea salt", "Per 30g: 178 kcal · Protein 5g · Healthy fats 14g", 0],
+      ["kampong-cham-pepper-cashews", "Kampong Cham Pepper Cashews", "Cashew Nuts", "Crunchy roasted cashews lifted with fragrant Kampong Cham pepper.", 15, "/images/cashew-stack.jpg", 24, 4.9, ["200g", "400g"], { "200g": 15, "400g": 28 }, "Cashews, Kampong Cham pepper, sea salt", "Per 30g: 176 kcal · Protein 5g · Healthy fats 14g", 0],
+      ["roasted-cashew-trail-mix", "Roasted Cashew Trail Mix", "Cashew Nuts", "Roasted cashews with toasted seeds and dried fruit — a handful worth packing.", 17, "/images/cashew-burlap.jpg", 33, 4.5, ["300g"], { "300g": 17 }, "Cashews, pumpkin seeds, raisins, sunflower seeds", "Per 30g: 168 kcal · Protein 5g · Healthy fats 12g", 0],
+      ["honey-cashew-butter", "Honey Cashew Butter", "Cashew Butter", "Silky cashew butter sweetened with a touch of Cambodian honey.", 19, "/images/cashew-butter.jpg", 20, 4.9, ["250g", "500g"], { "250g": 19, "500g": 35 }, "Roasted cashews, Cambodian honey", "Per 30g: 192 kcal · Protein 5g · Healthy fats 15g", 0],
+      ["cinnamon-cashew-butter", "Cinnamon Cashew Butter", "Cashew Butter", "Slow-ground cashews warmed with cinnamon — lovely on warm toast.", 18.5, "/images/cashew-butter-creamy.jpg", 17, 4.6, ["250g"], { "250g": 18.5 }, "Roasted cashews, cinnamon, coconut sugar", "Per 30g: 190 kcal · Protein 5g · Healthy fats 15g", 0],
+      ["pantry-starter-set", "Pantry Starter Set", "Gift Sets", "A first taste of the pantry: raw, roasted, and buttered cashews to begin with.", 45, "/images/cashew-gift.jpg", 15, 4.8, ["4-piece"], { "4-piece": 45 }, "Variety of Cambodian cashew products", "See individual product labels", 1],
+      ["royal-harvest-hamper", "Royal Harvest Hamper", "Gift Sets", "Our finest small-batch cashews gathered into one generous hamper.", 65, "/images/cashew-box.jpg", 9, 4.9, ["6-piece"], { "6-piece": 65 }, "Variety of Cambodian cashew products", "See individual product labels", 0],
+      ["cashew-lovers-bundle", "Cashew Lover's Bundle", "Gift Sets", "Butters and roasted favorites bundled for devoted cashew people.", 55, "/images/cashew-family.jpg", 11, 4.7, ["5-piece"], { "5-piece": 55 }, "Variety of Cambodian cashew products", "See individual product labels", 0],
+      ["turmeric-roasted-cashews", "Turmeric Roasted Cashews", "Cashew Nuts", "Golden roasted cashews warmed with turmeric and a pinch of sea salt.", 13, "/images/cashew-hand.jpg", 29, 4.6, ["200g", "400g"], { "200g": 13, "400g": 24 }, "Cashews, turmeric, sea salt", "Per 30g: 176 kcal · Protein 5g · Healthy fats 14g", 0],
+      ["black-pepper-cashews", "Black Pepper Cashews", "Cashew Nuts", "A gentle kick of cracked black pepper over slow-roasted cashews.", 14.5, "/images/cashew-market.jpg", 36, 4.7, ["200g", "400g"], { "200g": 14.5, "400g": 27 }, "Cashews, black pepper, sea salt", "Per 30g: 178 kcal · Protein 5g · Healthy fats 14g", 1],
+      ["lemongrass-cashews", "Lemongrass Cashews", "Cashew Nuts", "Bright lemongrass tossed through crunchy roasted cashews.", 14, "/images/cashew-fruit.jpg", 22, 4.5, ["200g"], { "200g": 14 }, "Cashews, lemongrass, sea salt", "Per 30g: 174 kcal · Protein 5g · Healthy fats 13g", 0],
+      ["sea-salt-cashew-butter", "Sea Salt Cashew Butter", "Cashew Butter", "Silky slow-ground cashews finished with a whisper of sea salt.", 17.5, "/images/cashew-unpeeled.jpg", 19, 4.7, ["250g", "500g"], { "250g": 17.5, "500g": 32 }, "Roasted cashews, sea salt", "Per 30g: 190 kcal · Protein 6g · Healthy fats 15g", 0],
+      ["vanilla-cashew-butter", "Vanilla Cashew Butter", "Cashew Butter", "Creamy cashew butter kissed with real vanilla — dessert in a jar.", 19.5, "/images/cashew-butter.jpg", 14, 4.8, ["250g"], { "250g": 19.5 }, "Roasted cashews, vanilla, coconut sugar", "Per 30g: 193 kcal · Protein 5g · Healthy fats 15g", 1],
+      ["celebration-cashew-box", "Celebration Cashew Box", "Gift Sets", "A festive box of roasted favorites and sweet butters, ready to give.", 49, "/images/cashew-gift.jpg", 13, 4.8, ["5-piece"], { "5-piece": 49 }, "Variety of Cambodian cashew products", "See individual product labels", 0],
+      ["weekend-pantry-box", "Weekend Pantry Box", "Gift Sets", "Easy weekend snacking: roasted cashews and butters for slow mornings.", 42, "/images/cashew-box.jpg", 16, 4.6, ["4-piece"], { "4-piece": 42 }, "Variety of Cambodian cashew products", "See individual product labels", 0],
+      ["thank-you-cashew-set", "Thank You Cashew Set", "Gift Sets", "A small, thoughtful set to say thank you — cashews, beautifully packed.", 28, "/images/cashew-family.jpg", 21, 4.7, ["3-piece"], { "3-piece": 28 }, "Variety of Cambodian cashew products", "See individual product labels", 0],
+      ["garlic-roasted-cashews", "Garlic Roasted Cashews", "Cashew Nuts", "Slow-roasted cashews seasoned with toasted garlic and sea salt.", 13.5, "/images/cashew-roast-tray.jpg", 34, 4.7, ["200g", "400g"], { "200g": 13.5, "400g": 25 }, "Cashews, garlic, sea salt", "Per 30g: 177 kcal · Protein 5g · Healthy fats 14g", 0],
+      ["chili-lime-cashews", "Chili Lime Cashews", "Cashew Nuts", "A bright chili heat with a squeeze of lime over crunchy roasted cashews.", 14, "/images/cashew-salted.jpg", 27, 4.6, ["200g"], { "200g": 14 }, "Cashews, chili, lime, sea salt", "Per 30g: 175 kcal · Protein 5g · Healthy fats 13g", 0],
+      ["coconut-cashews", "Coconut Cashews", "Cashew Nuts", "Lightly sweet roasted cashews with toasted coconut flakes.", 14.5, "/images/cashew-raw-bowl.jpg", 23, 4.8, ["200g", "400g"], { "200g": 14.5, "400g": 27 }, "Cashews, coconut, coconut sugar, sea salt", "Per 30g: 182 kcal · Protein 5g · Healthy fats 14g", 1],
+      ["dates-cashew-butter", "Dates Cashew Butter", "Cashew Butter", "Slow-ground cashews blended with naturally sweet dates.", 18, "/images/cashew-butter-creamy.jpg", 18, 4.7, ["250g", "500g"], { "250g": 18, "500g": 33 }, "Roasted cashews, dates", "Per 30g: 188 kcal · Protein 5g · Healthy fats 14g", 0],
+      ["espresso-cashew-butter", "Espresso Cashew Butter", "Cashew Butter", "Cashew butter meets finely ground espresso for a gentle afternoon lift.", 19, "/images/cashew-cacao.jpg", 15, 4.8, ["250g"], { "250g": 19 }, "Roasted cashews, espresso, coconut sugar", "Per 30g: 191 kcal · Protein 5g · Healthy fats 15g", 0],
+      ["maple-cashew-butter", "Maple Cashew Butter", "Cashew Butter", "Silky cashew butter sweetened with maple for slow weekend mornings.", 18.5, "/images/cashew-butter.jpg", 16, 4.6, ["250g", "500g"], { "250g": 18.5, "500g": 34 }, "Roasted cashews, maple syrup", "Per 30g: 192 kcal · Protein 5g · Healthy fats 15g", 0],
+      ["harvest-celebration-hamper", "Harvest Celebration Hamper", "Gift Sets", "Our most generous hamper — roasted favorites and sweet butters for a tableful.", 72, "/images/cashew-gift.jpg", 8, 4.9, ["7-piece"], { "7-piece": 72 }, "Variety of Cambodian cashew products", "See individual product labels", 0],
+      ["sweet-and-salty-gift-set", "Sweet & Salty Gift Set", "Gift Sets", "Honey-roasted crunch meets sea-salt calm in one ready-to-give box.", 36, "/images/cashew-family.jpg", 19, 4.7, ["4-piece"], { "4-piece": 36 }, "Variety of Cambodian cashew products", "See individual product labels", 0]
     ];
-    const insertMany = db.transaction((rows) => rows.forEach((row) => add.run({
-      slug: row[0], name: row[1], category: row[2], description: row[3], price: row[4], image: row[5],
-      stock: row[6], rating: row[7], package_sizes: JSON.stringify(row[8]), package_prices: JSON.stringify(row[9]),
-      ingredients: row[10], nutrition: row[11], featured: row[12]
-    })));
-    insertMany(products);
-  }
+  const insertMany = db.transaction((rows) => rows.forEach((row) => add.run({
+    slug: row[0], name: row[1], category: row[2], description: row[3], price: row[4], image: row[5],
+    stock: row[6], rating: row[7], package_sizes: JSON.stringify(row[8]), package_prices: JSON.stringify(row[9]),
+    ingredients: row[10], nutrition: row[11], featured: row[12]
+  })));
+  insertMany(products);
+  db.prepare("UPDATE products SET discount_prices = '{\"200g\":11}' WHERE slug = 'smoked-paprika-cashews' AND discount_prices = '{}'").run();
 
   db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
   const missingBatches = db.prepare(`
