@@ -2262,8 +2262,8 @@ input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-vis
 .about-page .story-title-banner .eyebrow{margin-bottom:9px;color:#F1C99F;font-size:10px;font-weight:700;letter-spacing:.2em}
 .about-page .story-title-banner h1{margin:0 0 8px;color:#FFFFFF;font-size:clamp(32px,4vw,46px);line-height:1.12;letter-spacing:-.03em}
 .about-page .story-title-banner>p:last-child{max-width:620px;margin:0 auto;color:rgba(255,255,255,.86);font-size:15px;line-height:1.7}
-.about-page .story-title-banner{background:linear-gradient(105deg,rgba(24,62,41,.9),rgba(36,75,54,.76) 58%,rgba(112,75,46,.62)),url("/images/cashew-burlap.jpg") center 48%/cover}
-.about-page .story-title-banner:after{content:"";position:absolute;inset:-12px;z-index:-1;background:url("/images/cashew-burlap.jpg") center 48%/cover;filter:blur(7px);transform:scale(1.04);opacity:.72;pointer-events:none}
+.about-page .story-title-banner{background:linear-gradient(105deg,rgba(24,62,41,.9),rgba(36,75,54,.76) 58%,rgba(112,75,46,.62)),url("/images/cashew3.jpg") center 48%/cover}
+.about-page .story-title-banner:after{content:"";position:absolute;inset:-12px;z-index:-1;background:url("/images/cashew3.jpg") center 48%/cover;filter:blur(7px);transform:scale(1.04);opacity:.72;pointer-events:none}
 .about-page .story-hero{background:transparent;color:#111815;padding:48px 9.5% 42px}
 .about-page .story-hero .eyebrow{color:#B05C2E}
 .about-page .story-hero h1{color:#111815}

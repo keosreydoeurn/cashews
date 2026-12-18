@@ -385,6 +385,7 @@ function ProductForm({ editingProductId, productForm, setProductForm, categories
       <label>Name<input required maxLength="160" value={productForm.name} onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} /></label>
       <label>Category<select value={productForm.category} onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}>{(categories ?? []).filter((c) => c.active).map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}{!categories?.some((c) => c.name === productForm.category) && <option>{productForm.category}</option>}</select></label>
       <label>Description<textarea required value={productForm.description} onChange={(e) => setProductForm({ ...productForm, description: e.target.value })} /></label>
+      <label>Image link<input type="text" value={productForm.imageUrl} onChange={(e) => setProductForm({ ...productForm, imageUrl: e.target.value })} placeholder="https://example.com/product.jpg or /images/product.jpg" /></label>
       <div className="form-grid">
         <label>Base price (USD)<input required type="number" min="0" step="0.01" value={productForm.price} onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} /></label>
         <label>Package sizes<input required value={productForm.packageSizes} onChange={(e) => setProductForm({ ...productForm, packageSizes: e.target.value })} placeholder="100g, 250g, 500g, 1kg" /></label>
@@ -550,7 +551,7 @@ export function Admin() {
   const receiptUrlsRef = useRef(new Map());
 
   // Form states
-  const [productForm, setProductForm] = useState({ name: "", category: "Cashew Nuts", description: "", price: "", stock: "", packageSizes: "250g, 500g", packagePrices: "", discountPrices: "{}", ingredients: "", nutrition: "", stockThreshold: "10", published: true, featured: false });
+  const [productForm, setProductForm] = useState({ name: "", category: "Cashew Nuts", description: "", price: "", stock: "", packageSizes: "250g, 500g", packagePrices: "", discountPrices: "{}", ingredients: "", nutrition: "", imageUrl: "", originalImageUrl: "", stockThreshold: "10", published: true, featured: false });
   const [editingProductId, setEditingProductId] = useState(null);
   const [categoryForm, setCategoryForm] = useState({ name: "", description: "" });
   const [movementForm, setMovementForm] = useState({ productId: "", type: "incoming", quantity: "", delta: "", batchCode: "", expiryDate: "", notes: "" });
@@ -615,14 +616,15 @@ export function Admin() {
       name: product.name, category: product.category, description: product.description, price: String(product.price),
       stock: "", packageSizes: product.packageSizes.join(", "), packagePrices: JSON.stringify(product.packagePrices, null, 2),
       discountPrices: JSON.stringify(product.discountPrices ?? {}, null, 2), ingredients: product.ingredients,
-      nutrition: product.nutrition, stockThreshold: String(product.stock_threshold ?? product.stockThreshold ?? 10),
+      nutrition: product.nutrition, imageUrl: product.image ?? "", originalImageUrl: product.image ?? "",
+      stockThreshold: String(product.stock_threshold ?? product.stockThreshold ?? 10),
       published: product.published, featured: product.featured
     });
   }
 
   function resetProductForm() {
     setEditingProductId(null);
-    setProductForm({ name: "", category: "Cashew Nuts", description: "", price: "", stock: "", packageSizes: "250g, 500g", packagePrices: "", discountPrices: "{}", ingredients: "", nutrition: "", stockThreshold: "10", published: true, featured: false });
+    setProductForm({ name: "", category: "Cashew Nuts", description: "", price: "", stock: "", packageSizes: "250g, 500g", packagePrices: "", discountPrices: "{}", ingredients: "", nutrition: "", imageUrl: "", originalImageUrl: "", stockThreshold: "10", published: true, featured: false });
   }
 
   async function saveProduct(event) {
@@ -633,6 +635,10 @@ export function Admin() {
       try { packagePrices = productForm.packagePrices.trim() ? JSON.parse(productForm.packagePrices) : {}; discountPrices = JSON.parse(productForm.discountPrices || "{}"); }
       catch { throw new Error("Package and sale prices must be valid JSON objects, for example {\"250g\":12.5}."); }
       const packageSizes = productForm.packageSizes.split(",").map((size) => size.trim()).filter(Boolean);
+      const imageUrl = productForm.imageUrl.trim();
+      if (imageUrl && !/^https?:\/\/|^\//.test(imageUrl)) {
+        throw new Error("Image link must start with http://, https://, or /.");
+      }
       if (!packagePrices || Array.isArray(packagePrices) || typeof packagePrices !== "object" || !discountPrices || Array.isArray(discountPrices) || typeof discountPrices !== "object") {
         throw new Error("Package and sale prices must be JSON objects.");
       }
@@ -643,6 +649,8 @@ export function Admin() {
         discountPrices, stockThreshold: Number(productForm.stockThreshold),
         published: productForm.published, featured: productForm.featured
       };
+      if (imageUrl) body.image = imageUrl;
+      if (editingProductId && imageUrl && imageUrl !== productForm.originalImageUrl) body.images = [imageUrl];
       if (!editingProductId) body.stock = Number(productForm.stock);
       if (editingProductId) {
         await api(`/products/${editingProductId}`, { method: "PATCH", body });

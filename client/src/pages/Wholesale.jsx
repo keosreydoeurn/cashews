@@ -29,9 +29,9 @@ export function Wholesale() {
   const partnerTags = [t("partnerGrocers"), t("partnerCafes"), t("partnerHotels"), t("partnerGifting"), t("partnerDistributors")];
   const quantityChips = [t("qtySampleKit"), t("qty10to50"), t("qty50to200"), t("qty200plus")];
   const capabilities = [
-    { icon: <Package size={19} />, text: t("flexibleCaseSizes"), img: "/images/cashew-box.jpg" },
+    { icon: <Package size={19} />, text: t("flexibleCaseSizes"), img: "/images/cashew1.jpg" },
     { icon: <Flame size={19} />, text: t("rawRoastedOptions"), img: "/images/cashew-roast-tray.jpg" },
-    { icon: <Tag size={19} />, text: t("privateLabel"), img: "/images/cashew-butter-creamy.jpg" },
+    { icon: <Tag size={19} />, text: t("privateLabel"), img: "/images/cahsew2.jpg" },
     { icon: <Globe size={19} />, text: t("exportDocs"), img: "/images/cashew-burlap.jpg" }
   ];
 

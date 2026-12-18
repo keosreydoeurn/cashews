@@ -6,11 +6,11 @@ import { useReveal } from "../hooks/useReveal";
 import { ProductCard } from "../components";
 
 const PHOTOS = {
-  hero: "/images/cashew-hero.jpg",
-  raw: "/images/cashew-raw-bowl.jpg",
-  butter: "/images/cashew-butter.jpg",
-  gift: "/images/cashew-box.jpg",
-  story: "/images/cashew-market.jpg",
+  hero: "/images/cashew-hero.jpg1",
+  raw: "/images/cashew-raw-bowl.jpg1",
+  butter: "/images/cashew-butter.jpg1.png",
+  gift: "/images/cashew-box.png",
+  story: "/images/cashew3.jpg",
   guide: "/images/cashew-roast-tray.jpg",
   wholesale: "/images/cashew-burlap.jpg",
   about: "/images/cashew-stack.jpg"
