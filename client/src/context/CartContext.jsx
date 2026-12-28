@@ -1,12 +1,13 @@
 import { createContext, useContext, useState } from "react";
 import { cashewImage } from "../utils/imageUtils";
+import { asArray } from "../utils/api";
 
 const CartContext = createContext(null);
 
 export function CartProvider({ children }) {
   const [items, setItems] = useState(() => {
     try {
-      return (JSON.parse(localStorage.getItem("kroya_cart")) ?? []).map((item) => ({
+      return asArray(JSON.parse(localStorage.getItem("kroya_cart"))).filter((item) => item && typeof item === "object").map((item) => ({
         ...item,
         image: item.image ?? cashewImage(item)
       }));

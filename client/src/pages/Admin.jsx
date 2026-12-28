@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Check, Minus, Plus, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCurrency } from "../context/CurrencyContext";
-import { api, downloadFile, uploadImage, fetchFileUrl } from "../utils/api";
+import { api, asArray, downloadFile, uploadImage, fetchFileUrl } from "../utils/api";
 import { cashewImage } from "../utils/imageUtils";
 
 function roundMoney(value) { return Math.round((Number(value) + Number.EPSILON) * 100) / 100; }
@@ -81,7 +81,7 @@ function renderTabContent(tab, data, state, handlers) {
             <section className="admin-panel">
               <h2>Products & availability</h2>
                <div className="admin-product-list">
-                 {data.products?.map((product) => <div key={product.id}><img src={cashewImage(product)} alt="" /><span><b>{product.name}</b><small>{product.category} · {format(product.price)} · {product.published ? "Published" : "Hidden"}</small></span><strong>{product.availableStock ?? product.stock} available</strong><button onClick={() => handlers.beginEditProduct(product)}>Edit</button><button onClick={() => handlers.archiveProduct(product)}>Hide</button><label className="upload-control">Add images<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => handlers.uploadProductImages(product, event)} /></label></div>)}
+                 {data.products?.map((product) => <div key={product.id}><img src={cashewImage(product)} alt="" /><span><b>{product.name}</b><small>{product.category} · {format(product.price)} · {product.published ? "Visible in shop" : "Hidden from shop"}</small></span><strong>{product.availableStock ?? product.stock} available</strong><button onClick={() => handlers.beginEditProduct(product)}>Edit</button><button onClick={() => handlers.toggleProductPublished(product)}>{product.published ? "Hide from shop" : "Publish to shop"}</button><button onClick={() => handlers.archiveProduct(product)}>Archive</button><label className="upload-control">Add images<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => handlers.uploadProductImages(product, event)} /></label></div>)}
                </div>
             </section>
             <ProductForm 
@@ -169,9 +169,9 @@ function renderTabContent(tab, data, state, handlers) {
               <button className="remove-link" onClick={() => state.setCustomerDetail(null)}>Close profile</button>
               <h3>{customerDetail.customer.name} · {customerDetail.customer.email}</h3>
               <h4>Saved addresses</h4>
-              {customerDetail.addresses.length ? customerDetail.addresses.map((address) => <p key={address.id}>{address.recipient} · {address.address}, {address.city}, {address.country} {address.phone}</p>) : <p>No saved addresses.</p>}
+              {asArray(customerDetail.addresses, "addresses").length ? asArray(customerDetail.addresses, "addresses").map((address) => <p key={address.id}>{address.recipient} · {address.address}, {address.city}, {address.country} {address.phone}</p>) : <p>No saved addresses.</p>}
               <h4>Recent orders</h4>
-              {customerDetail.orders.map((order) => <p key={order.id}>#{order.id} · {order.status} · {format(order.total)} · {new Date(order.createdAt).toLocaleDateString()}</p>)}
+              {asArray(customerDetail.orders, "orders").map((order) => <p key={order.id}>#{order.id} · {order.status} · {format(order.total)} · {new Date(order.createdAt).toLocaleDateString()}</p>)}
             </div>
           )}
         </section>
@@ -596,7 +596,11 @@ export function Admin() {
       else if (section === "inquiries") next = await api("/admin/inquiries");
       else if (section === "contacts") next = await api("/admin/contact-messages");
       else next = await api("/admin/subscribers");
-      setData(next);
+      const arrayFields = ["series", "bestSelling", "lowStock", "products", "categories", "batches", "movements", "orders", "customers", "payments", "zones", "methods", "topProducts", "inquiries", "messages", "subscribers", "discountCodes", "campaigns", "banners"];
+      const normalized = { ...(next && typeof next === "object" && !Array.isArray(next) ? next : {}) };
+      for (const field of arrayFields) normalized[field] = asArray(normalized, field);
+      normalized.orders = normalized.orders.map((order) => ({ ...order, items: asArray(order?.items, "items") }));
+      setData(normalized);
       setError("");
     } catch (e) { setError(e.message); }
   }
@@ -670,6 +674,14 @@ export function Admin() {
     catch (e) { setError(e.message); }
   }
 
+  async function toggleProductPublished(product) {
+    try {
+      await api(`/products/${product.id}`, { method: "PATCH", body: { published: !product.published } });
+      setNotice(`${product.name} ${product.published ? "hidden from" : "published to"} the shop.`);
+      refresh();
+    } catch (e) { setError(e.message); }
+  }
+
   async function archiveCategory(id) {
     await api(`/admin/categories/${id}`, { method: "PATCH", body: { active: false } });
   }
@@ -716,7 +728,10 @@ export function Admin() {
         }
       });
       setNotice(`Order #${order.id} moved to ${status}.`);
-      if (selectedOrder?.id === order.id) setSelectedOrder((await api(`/orders/${order.id}`)).order);
+      if (selectedOrder?.id === order.id) {
+        const result = (await api(`/orders/${order.id}`)).order;
+        setSelectedOrder(result ? { ...result, items: asArray(result.items, "items") } : null);
+      }
       refresh();
     }
     catch (e) { setError(e.message); }
@@ -724,7 +739,10 @@ export function Admin() {
 
   async function openOrder(order) {
     if (selectedOrder?.id === order.id) { setSelectedOrder(null); return; }
-    try { setSelectedOrder((await api(`/orders/${order.id}`)).order); }
+    try {
+      const result = (await api(`/orders/${order.id}`)).order;
+      setSelectedOrder(result ? { ...result, items: asArray(result.items, "items") } : null);
+    }
     catch (e) { setError(e.message); }
   }
 
@@ -783,7 +801,7 @@ export function Admin() {
   async function loadPaymentEvents(paymentId) {
     try {
       const events = await api(`/admin/payments/${paymentId}/events`);
-      setPaymentEvents((current) => ({ ...current, [paymentId]: events }));
+      setPaymentEvents((current) => ({ ...current, [paymentId]: { ...(events && typeof events === "object" ? events : {}), events: asArray(events, "events"), refunds: asArray(events, "refunds") } }));
     } catch (e) { setError(e.message); }
   }
 
@@ -865,7 +883,7 @@ export function Admin() {
     editingProductId, productForm, setProductForm, categoryForm, setCategoryForm, movementForm, setMovementForm,
     zoneForm, setZoneForm, shippingForm, setShippingForm, discountForm, setDiscountForm, campaignForm, setCampaignForm, bannerForm, setBannerForm,
     setError, setNotice,
-    beginEditProduct, resetProductForm, archiveProduct, archiveCategory, uploadProductImages,
+    beginEditProduct, resetProductForm, archiveProduct, toggleProductPublished, archiveCategory, uploadProductImages,
     addCategory, submitInventoryMovement,
     addShippingZone, updateShippingZone, addShippingMethod, saveShippingMethod,
     addDiscount, toggleDiscountCode, addCampaign, toggleCampaign, addBanner, toggleBanner,
@@ -873,7 +891,7 @@ export function Admin() {
 
   const handlers = {
     updateOrder, openOrder, printInvoice, updateCustomerStatus, updatePayment, uploadReceipt, recordRefund, loadPaymentEvents, loadReceipt,
-    beginEditProduct, resetProductForm, saveProduct, archiveProduct, archiveCategory, uploadProductImages,
+    beginEditProduct, resetProductForm, saveProduct, archiveProduct, toggleProductPublished, archiveCategory, uploadProductImages,
     addCategory, submitInventoryMovement,
     addShippingZone, updateShippingZone, addShippingMethod, saveShippingMethod,
     addDiscount, toggleDiscountCode, addCampaign, toggleCampaign, addBanner, toggleBanner,

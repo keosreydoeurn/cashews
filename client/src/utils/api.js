@@ -3,6 +3,34 @@ const apiUrl = (path) => `${API_URL}${path.startsWith("/") ? path : `/${path}`}`
 
 export const assetUrl = (path) => path;
 
+export function asArray(value, ...keys) {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== "object") return [];
+
+  for (const key of [...keys, "data", "items"]) {
+    const candidate = value[key];
+    if (Array.isArray(candidate)) return candidate;
+    if (candidate && typeof candidate === "object") {
+      for (const nestedKey of keys) {
+        if (Array.isArray(candidate[nestedKey])) return candidate[nestedKey];
+      }
+    }
+  }
+  return [];
+}
+
+async function readApiJson(response, label = "API") {
+  const contentType = response.headers.get("Content-Type") ?? "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    throw new Error(`${label} returned an unexpected response (${response.status}). Check the Vercel /api routing.`);
+  }
+  try {
+    return await response.json();
+  } catch {
+    throw new Error(`${label} returned invalid JSON (${response.status}).`);
+  }
+}
+
 export async function api(path, options = {}) {
   const token = localStorage.getItem("kroya_token");
   const response = await fetch(apiUrl(path), {
@@ -15,7 +43,7 @@ export async function api(path, options = {}) {
     body: options.body ? JSON.stringify(options.body) : undefined
   });
   if (response.status === 204) return null;
-  const data = await response.json().catch(() => ({}));
+  const data = await readApiJson(response);
   if (!response.ok) throw new Error(data.error ?? `Request failed (${response.status}).`);
   return data;
 }
@@ -30,7 +58,7 @@ export async function uploadImage(path, file) {
     },
     body: file
   });
-  const data = await response.json().catch(() => ({}));
+  const data = await readApiJson(response, "Upload API");
   if (!response.ok) throw new Error(data.error ?? `Upload failed (${response.status}).`);
   return data;
 }
@@ -41,7 +69,7 @@ export async function downloadFile(path) {
     headers: token ? { Authorization: `Bearer ${token}` } : {}
   });
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
+    const data = await readApiJson(response, "Download API");
     throw new Error(data.error ?? `Download failed (${response.status}).`);
   }
   const blob = await response.blob();
@@ -62,7 +90,7 @@ export async function fetchFileUrl(path) {
     headers: token ? { Authorization: `Bearer ${token}` } : {}
   });
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
+    const data = await readApiJson(response, "File API");
     throw new Error(data.error ?? `File request failed (${response.status}).`);
   }
   return URL.createObjectURL(await response.blob());

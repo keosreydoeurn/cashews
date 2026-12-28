@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 import { OrderHistory } from "../components/OrderHistory";
 
 export function Account() {
@@ -17,14 +17,14 @@ export function Account() {
 
   async function loadAddresses() {
     const result = await api("/auth/me/addresses");
-    setAddresses(result.addresses);
+    setAddresses(asArray(result, "addresses"));
   }
 
   useEffect(() => {
     if (!user) return;
     setProfile({ name: user.name, email: user.email });
     api("/auth/me/addresses")
-      .then(({ addresses: saved }) => setAddresses(saved))
+      .then((result) => setAddresses(asArray(result, "addresses")))
       .catch((e) => setError(e.message));
   }, [user?.id]);
 

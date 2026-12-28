@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { Minus, Plus, ArrowRight, Check } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
 import { useCart } from "../context/CartContext";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 import { cashewImage } from "../utils/imageUtils";
 
 function shippingFee(method, subtotal) {
@@ -63,7 +63,7 @@ export function Cart() {
   const { format } = useCurrency();
   const [shippingMethods, setShippingMethods] = useState([]);
 
-  useEffect(() => { api("/marketing/shipping-methods").then(({ methods }) => setShippingMethods(methods)).catch(console.error); }, []);
+  useEffect(() => { api("/marketing/shipping-methods").then((result) => setShippingMethods(asArray(result, "methods"))).catch(console.error); }, []);
   const shippingMethod = shippingMethods[0];
   const shipping = shippingFee(shippingMethod, subtotal);
   const savings = discountSavings(discount, subtotal);

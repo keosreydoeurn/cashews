@@ -4,7 +4,7 @@ import { ArrowRight, Check, Minus, Plus } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 import { cashewImage } from "../utils/imageUtils";
 
 function shippingFee(method, subtotal) {
@@ -74,7 +74,8 @@ export function Checkout() {
   const [form, setForm] = useState({ name: user?.name ?? "", email: user?.email ?? "", phone: "", address: "", city: "", country: "Cambodia", postalCode: "" });
 
   useEffect(() => {
-    api("/marketing/shipping-methods").then(({ methods }) => {
+    api("/marketing/shipping-methods").then((result) => {
+      const methods = asArray(result, "methods");
       setShippingMethods(methods);
       setShippingMethodId((current) => current || String(methods[0]?.id ?? ""));
     }).catch((e) => setError(e.message));
@@ -82,7 +83,8 @@ export function Checkout() {
 
   useEffect(() => {
     if (!user) return;
-    api("/auth/me/addresses").then(({ addresses: saved }) => {
+    api("/auth/me/addresses").then((result) => {
+      const saved = asArray(result, "addresses");
       setAddresses(saved);
       const preferred = saved.find((address) => address.isDefault);
       if (preferred) {

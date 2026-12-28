@@ -4,7 +4,7 @@ import { Minus, Plus, Check, ArrowRight, ArrowLeft, Star, Info, Heart, Truck, Zo
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useCurrency } from "../context/CurrencyContext";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 import { cashewImage } from "../utils/imageUtils";
 
 export function ProductDetail() {
@@ -48,11 +48,11 @@ export function ProductDetail() {
         setProduct(current);
         setSize(current.packageSizes?.[0] ?? "250g");
         setActiveImage(cashewImage(current));
-        setReviews(result.reviews);
+        setReviews(asArray(result, "reviews"));
         setAverageRating(result.averageRating);
         return api(`/products?category=${encodeURIComponent(current.category)}`);
       })
-      .then(({ products }) => setVariants(products.filter((item) => item.slug !== slug)))
+      .then((result) => setVariants(asArray(result, "products").filter((item) => item.slug !== slug)))
       .catch((e) => setError(e.message));
   }, [slug]);
 
@@ -79,7 +79,7 @@ export function ProductDetail() {
     setReviewBusy(true);
     try {
       const result = await api(`/products/${slug}/reviews`, { method: "POST", body: { rating: Number(reviewRating), comment: reviewComment } });
-      setReviews(result.reviews);
+      setReviews(asArray(result, "reviews"));
       setAverageRating(result.averageRating);
       setReviewComment("");
       setReviewMessage("Thank you — your review has been saved.");

@@ -15,6 +15,7 @@ export default function App() {
         <Route path="/login" element={<AuthPage mode="login" />} />
         <Route path="/register" element={<AuthPage mode="register" />} />
         <Route path="/account" element={<Account />} />
+        <Route path="/orders" element={<OrdersPage />} />
         <Route path="/track-order/:id" element={<OrderTracking />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/wholesale" element={<Wholesale />} />

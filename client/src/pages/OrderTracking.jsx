@@ -2,7 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { ArrowLeft, Check } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 
 export function OrderTracking() {
   const { id } = useParams();
@@ -12,7 +12,11 @@ export function OrderTracking() {
 
   useEffect(() => {
     setOrder(null);
-    api(`/orders/mine/${id}`).then(({ order: result }) => setOrder(result)).catch((e) => setError(e.message));
+    setError("");
+    api(`/orders/mine/${id}`).then((response) => {
+      const result = response?.order;
+      setOrder(result && typeof result === "object" ? { ...result, items: asArray(result.items, "items") } : null);
+    }).catch((e) => { setOrder(null); setError(e.message); });
   }, [id]);
 
   if (error) return <div className="section empty-state"><h2>We couldn't find that order.</h2><p>{error}</p><Link to="/account" className="button button-dark">Back to your account</Link></div>;

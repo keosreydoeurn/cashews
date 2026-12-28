@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 import { OrderHistory } from "../components/OrderHistory";
 
 export function OrdersPage() {
@@ -20,8 +20,8 @@ export function OrdersPage() {
     setLoading(true);
     setError("");
     api("/orders/mine")
-      .then(({ orders: rows }) => { if (active) setOrders(rows); })
-      .catch((e) => { if (active) setError(e.message); })
+      .then((result) => { if (active) setOrders(asArray(result, "orders").map((order) => ({ ...order, items: asArray(order?.items, "items") }))); })
+      .catch((e) => { if (active) { setOrders([]); setError(e.message); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [user?.id]);

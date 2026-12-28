@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Search, X } from "lucide-react";
 import { useCurrency } from "../context/CurrencyContext";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 import { cashewImage } from "../utils/imageUtils";
 import { ProductCard } from "../components";
 
@@ -72,10 +72,10 @@ export function Shop() {
       try { sessionStorage.removeItem("kroya-shop-scroll"); } catch { /* storage unavailable */ }
     }
   }, [productIds, filteredProducts.length]);
-  useEffect(() => { api("/marketing/categories").then(({ categories: rows }) => setCategories(rows)).catch(console.error); }, []);
+  useEffect(() => { api("/marketing/categories").then((result) => setCategories(asArray(result, "categories"))).catch(console.error); }, []);
   useEffect(() => {
     const query = new URLSearchParams({ q: search, category, sort });
-    api(`/products?${query}`).then(({ products: rows }) => { setProducts(rows); setError(""); }).catch((e) => setError(e.message));
+    api(`/products?${query}`).then((result) => { setProducts(asArray(result, "products")); setError(""); }).catch((e) => { setProducts([]); setError(e.message); });
   }, [search, category, sort]);
 
   const clearFilters = () => { setSearch(""); setCategory(""); setMinPrice(""); setMaxPrice(""); };

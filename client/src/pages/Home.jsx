@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowDown, Sparkles, Truck, Check, Coffee, ShoppingBasket, Croissant, Store, Hotel, UtensilsCrossed, Leaf, Wheat } from "lucide-react";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 import { useReveal } from "../hooks/useReveal";
 import { ProductCard } from "../components";
 
@@ -71,8 +71,8 @@ export function Home() {
   const guideEmbedUrl = embedUrlFor(GUIDE_VIDEO_URL);
 
   useEffect(() => {
-    api("/products?featured=true").then((data) => setProducts(data.products)).catch(console.error);
-    api("/marketing/banners").then((data) => setBanners(data.banners)).catch(console.error);
+    api("/products?featured=true").then((data) => setProducts(asArray(data, "products"))).catch(console.error);
+    api("/marketing/banners").then((data) => setBanners(asArray(data, "banners"))).catch(console.error);
   }, []);
 
   const categories = [

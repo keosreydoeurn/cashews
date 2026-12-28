@@ -1,14 +1,14 @@
 import { Link } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { ArrowRight } from "lucide-react";
-import { api } from "../utils/api";
+import { api, asArray } from "../utils/api";
 import { useReveal } from "../hooks/useReveal";
 
 export function Categories() {
   const [categories, setCategories] = useState([]);
   const [categoryGridRef, categoryInView] = useReveal();
 
-  useEffect(() => { api("/marketing/categories").then(({ categories: rows }) => setCategories(rows)).catch(console.error); }, []);
+  useEffect(() => { api("/marketing/categories").then((result) => setCategories(asArray(result, "categories"))).catch(console.error); }, []);
 
   const imageForCategory = (name) => name.toLowerCase().includes("butter") ? "/images/cashew-butter.jpg" : name.toLowerCase().includes("gift") ? "/images/cashew-box.jpg" : "/images/cashew-raw-bowl.jpg";
 
