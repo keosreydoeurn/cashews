@@ -27,7 +27,7 @@ const partners = [
   { name: "Golden Grain Co.", icon: Wheat, variant: "caps" }
 ];
 
-const GUIDE_VIDEO_URL = "https://www.tiktok.com/@reaktrip/video/7714656939656957236?is_from_webapp=1&sender_device=pc";
+const GUIDE_VIDEO_URL = "https://youtu.be/4EdZyNQAyfk";
 
 function embedUrlFor(url) {
   if (!url) return null;
