@@ -318,13 +318,13 @@ await ensureColumn("users", "account_status", "TEXT NOT NULL DEFAULT 'active'");
 
 await db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
 const addOpeningBatch = db.prepare(`
-  INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity)
+  INSERT OR IGNORE INTO product_batches (product_id, batch_code, quantity, remaining_quantity)
   SELECT id, 'OPENING-' || id, stock, stock FROM products p
   WHERE stock > 0 AND NOT EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id)
 `);
 await addOpeningBatch.run();
 await db.prepare(`
-  INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes)
+  INSERT OR IGNORE INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes)
   SELECT b.product_id, b.id, 'opening', b.quantity, 'migration', 'Opening stock migrated from product inventory'
   FROM product_batches b WHERE b.batch_code = 'OPENING-' || b.product_id
     AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.batch_id = b.id)
@@ -438,23 +438,46 @@ export async function seedDatabase() {
   await db.prepare("UPDATE products SET discount_prices = '{\"200g\":11}' WHERE slug = 'smoked-paprika-cashews' AND discount_prices = '{}'").run();
 
   await db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
-  const missingBatches = await db.prepare(`
-    SELECT p.id, p.stock FROM products p
-    WHERE p.stock > 0 AND NOT EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id)
-  `).all();
-  for (const product of missingBatches) {
-    const batch = await db.prepare("INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity) VALUES (?, ?, ?, ?)")
-      .run(product.id, `OPENING-${product.id}`, product.stock, product.stock);
-    await db.prepare("INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes) VALUES (?, ?, 'opening', ?, 'seed', 'Initial catalog stock')")
-      .run(product.id, batch.lastInsertRowid, product.stock);
-  }
+  const seedOpeningBatches = db.transaction(async () => {
+    const missingBatches = await db.prepare(`
+      SELECT p.id, p.stock FROM products p
+      WHERE p.stock > 0 AND NOT EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id)
+    `).all();
+    for (const product of missingBatches) {
+      const batchCode = `OPENING-${product.id}`;
+      await db.prepare("INSERT OR IGNORE INTO product_batches (product_id, batch_code, quantity, remaining_quantity) VALUES (?, ?, ?, ?)")
+        .run(product.id, batchCode, product.stock, product.stock);
+      const batch = await db.prepare("SELECT id FROM product_batches WHERE product_id = ? AND batch_code = ?").get(product.id, batchCode);
+      await db.prepare(`
+        INSERT OR IGNORE INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes)
+        SELECT ?, ?, 'opening', ?, 'seed', 'Initial catalog stock'
+        WHERE NOT EXISTS (
+          SELECT 1 FROM inventory_movements
+          WHERE batch_id = ? AND movement_type = 'opening' AND reference_type = 'seed'
+        )
+      `).run(product.id, batch.id, product.stock, batch.id);
+    }
+  });
+  await seedOpeningBatches();
 
   const adminEmail = process.env.ADMIN_EMAIL ?? "admin@kroyacashew.com";
-  const admin = await db.prepare("SELECT id FROM users WHERE email = ?").get(adminEmail);
-  if (!admin) {
-    const adminPassword = process.env.ADMIN_PASSWORD;
-    if (!adminPassword) throw new Error("Set ADMIN_PASSWORD before initializing the admin account.");
-    await db.prepare("INSERT OR IGNORE INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')")
-      .run("KROYA Admin", adminEmail, bcrypt.hashSync(adminPassword, 12));
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (adminPassword) {
+    const passwordHash = bcrypt.hashSync(adminPassword, 12);
+    const provisionAdmin = db.transaction(async () => {
+      await db.prepare(`
+        INSERT OR IGNORE INTO users (name, email, password_hash, role, account_status)
+        VALUES (?, ?, ?, 'admin', 'active')
+      `).run("KROYA Admin", adminEmail, passwordHash);
+      await db.prepare(`
+        UPDATE users
+        SET name = ?, password_hash = ?, role = 'admin', account_status = 'active'
+        WHERE email = ?
+      `).run("KROYA Admin", passwordHash, adminEmail);
+    });
+    await provisionAdmin();
+  } else {
+    const admin = await db.prepare("SELECT id FROM users WHERE email = ?").get(adminEmail);
+    if (!admin) throw new Error("Set ADMIN_PASSWORD before initializing the admin account.");
   }
 }
