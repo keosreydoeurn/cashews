@@ -14,7 +14,7 @@ import marketingRoutes from "./routes/marketing.routes.js";
 import wholesaleRoutes from "./routes/wholesale.routes.js";
 import miscRoutes from "./routes/misc.routes.js";
 
-seedDatabase();
+await seedDatabase();
 const app = express();
 const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "uploads");
 app.disable("x-powered-by");
@@ -39,11 +39,16 @@ app.use((error, _req, res, _next) => {
   res.status(status).json({ error: status === 413 ? "Uploaded image must be smaller than 5 MB." : status < 500 ? error.message : "Something went wrong. Please try again." });
 });
 
-const port = Number(process.env.PORT ?? 4000);
-const server = app.listen(port, () => console.log(`KROYA API listening on http://localhost:${port}`));
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => server.close(() => {
-    db.close();
-    process.exit(0);
-  }));
+export { app };
+export default app;
+
+if (!process.env.VERCEL) {
+  const port = Number(process.env.PORT ?? 4000);
+  const server = app.listen(port, () => console.log(`KROYA API listening on http://localhost:${port}`));
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, () => server.close(() => {
+      void db.close();
+      process.exit(0);
+    }));
+  }
 }

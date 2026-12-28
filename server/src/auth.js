@@ -11,18 +11,24 @@ export function createToken(user) {
   return jwt.sign({ id: user.id, role: user.role, name: user.name, email: user.email }, secret ?? "development-only-secret", { expiresIn: "7d" });
 }
 
-export function requireAuth(req, res, next) {
+export async function getAuthenticatedUser(req) {
   const token = req.headers.authorization?.replace(/^Bearer\s+/i, "");
-  if (!token) return res.status(401).json({ error: "Please sign in to continue." });
+  if (!token) return null;
   let claims;
   try {
     claims = jwt.verify(token, secret ?? "development-only-secret");
   } catch {
-    return res.status(401).json({ error: "Your session has expired. Please sign in again." });
+    return null;
   }
-  const account = db.prepare("SELECT role, account_status AS status FROM users WHERE id = ?").get(claims.id);
-  if (!account || account.status !== "active") return res.status(401).json({ error: "This account is unavailable. Contact the KROYA team for help." });
-  req.user = { ...claims, role: account.role };
+  const account = await db.prepare("SELECT role, account_status AS status FROM users WHERE id = ?").get(claims.id);
+  if (!account || account.status !== "active") return null;
+  return { ...claims, role: account.role };
+}
+
+export async function requireAuth(req, res, next) {
+  const user = await getAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: "Please sign in again to continue." });
+  req.user = user;
   next();
 }
 

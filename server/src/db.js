@@ -1,19 +1,76 @@
-import Database from "better-sqlite3";
+import { createClient } from "@libsql/client";
 import bcrypt from "bcryptjs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import fs from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import "dotenv/config";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const databasePath = path.resolve(here, "..", process.env.DATABASE_PATH ?? "./data/kroya.sqlite");
-fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+if (Boolean(tursoUrl) !== Boolean(tursoToken)) {
+  throw new Error("Set both TURSO_DATABASE_URL and TURSO_AUTH_TOKEN, or neither to use local SQLite.");
+}
+if (!tursoUrl) fs.mkdirSync(path.dirname(databasePath), { recursive: true });
 
-export const db = new Database(databasePath);
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
+const client = createClient(tursoUrl
+  ? { url: tursoUrl, authToken: tursoToken }
+  : { url: pathToFileURL(databasePath).href });
+const transactionContext = new AsyncLocalStorage();
 
-db.exec(`
+function currentExecutor() {
+  return transactionContext.getStore() ?? client;
+}
+
+async function execute(sql, args = undefined) {
+  return currentExecutor().execute(args === undefined ? sql : { sql, args });
+}
+
+async function exec(sql) {
+  const statements = sql.split(";").map((statement) => statement.trim()).filter(Boolean);
+  if (!statements.length) return;
+  await client.batch(statements, "write");
+}
+
+function prepare(sql) {
+  const normalizeArgs = (args) => args.length === 1 && args[0] && !Array.isArray(args[0]) && typeof args[0] === "object" ? args[0] : args;
+  return {
+    get: async (...args) => (await execute(sql, normalizeArgs(args))).rows[0],
+    all: async (...args) => (await execute(sql, normalizeArgs(args))).rows,
+    run: async (...args) => {
+      const result = await execute(sql, normalizeArgs(args));
+      return { changes: result.rowsAffected, lastInsertRowid: Number(result.lastInsertRowid ?? 0) };
+    }
+  };
+}
+
+function transaction(callback) {
+  return async (...args) => {
+    const tx = await client.transaction("write");
+    try {
+      const result = await transactionContext.run(tx, () => callback(...args));
+      await tx.commit();
+      return result;
+    } catch (error) {
+      await tx.rollback();
+      throw error;
+    }
+  };
+}
+
+export const db = {
+  execute,
+  exec,
+  prepare,
+  transaction,
+  async close() { client.close(); }
+};
+
+if (!tursoUrl) await execute("PRAGMA foreign_keys = ON");
+
+await db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -235,61 +292,67 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_batches_expiry ON product_batches(expiry_date);
 `);
 
-const ensureColumn = (table, column, definition) => {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
-  if (!columns.some((item) => item.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+const ensureColumn = async (table, column, definition) => {
+  const columns = await db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((item) => item.name === column)) {
+    try {
+      await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    } catch (error) {
+      if (!String(error.message).toLowerCase().includes("duplicate column name")) throw error;
+    }
+  }
 };
-ensureColumn("products", "package_prices", "TEXT NOT NULL DEFAULT '{}'");
-ensureColumn("products", "discount_prices", "TEXT NOT NULL DEFAULT '{}'");
-ensureColumn("products", "images", "TEXT NOT NULL DEFAULT '[]'");
-ensureColumn("products", "published", "INTEGER NOT NULL DEFAULT 1");
-ensureColumn("products", "stock_threshold", "INTEGER NOT NULL DEFAULT 10");
-ensureColumn("products", "reserved_stock", "INTEGER NOT NULL DEFAULT 0");
-ensureColumn("orders", "discount_code", "TEXT NOT NULL DEFAULT ''");
-ensureColumn("orders", "discount_amount", "REAL NOT NULL DEFAULT 0");
-ensureColumn("orders", "tracking_number", "TEXT NOT NULL DEFAULT ''");
-ensureColumn("orders", "stock_deducted", "INTEGER NOT NULL DEFAULT 1");
-ensureColumn("orders", "delivery_staff_name", "TEXT NOT NULL DEFAULT ''");
-ensureColumn("orders", "delivery_staff_phone", "TEXT NOT NULL DEFAULT ''");
-ensureColumn("users", "account_status", "TEXT NOT NULL DEFAULT 'active'");
+await ensureColumn("products", "package_prices", "TEXT NOT NULL DEFAULT '{}'");
+await ensureColumn("products", "discount_prices", "TEXT NOT NULL DEFAULT '{}'");
+await ensureColumn("products", "images", "TEXT NOT NULL DEFAULT '[]'");
+await ensureColumn("products", "published", "INTEGER NOT NULL DEFAULT 1");
+await ensureColumn("products", "stock_threshold", "INTEGER NOT NULL DEFAULT 10");
+await ensureColumn("products", "reserved_stock", "INTEGER NOT NULL DEFAULT 0");
+await ensureColumn("orders", "discount_code", "TEXT NOT NULL DEFAULT ''");
+await ensureColumn("orders", "discount_amount", "REAL NOT NULL DEFAULT 0");
+await ensureColumn("orders", "tracking_number", "TEXT NOT NULL DEFAULT ''");
+await ensureColumn("orders", "stock_deducted", "INTEGER NOT NULL DEFAULT 1");
+await ensureColumn("orders", "delivery_staff_name", "TEXT NOT NULL DEFAULT ''");
+await ensureColumn("orders", "delivery_staff_phone", "TEXT NOT NULL DEFAULT ''");
+await ensureColumn("users", "account_status", "TEXT NOT NULL DEFAULT 'active'");
 
-db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
+await db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
 const addOpeningBatch = db.prepare(`
   INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity)
   SELECT id, 'OPENING-' || id, stock, stock FROM products p
   WHERE stock > 0 AND NOT EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id)
 `);
-addOpeningBatch.run();
-db.prepare(`
+await addOpeningBatch.run();
+await db.prepare(`
   INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes)
   SELECT b.product_id, b.id, 'opening', b.quantity, 'migration', 'Opening stock migrated from product inventory'
   FROM product_batches b WHERE b.batch_code = 'OPENING-' || b.product_id
     AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.batch_id = b.id)
 `).run();
-db.prepare(`
+await db.prepare(`
   INSERT OR IGNORE INTO order_status_history (order_id, status, note)
   SELECT id, status, 'Order status imported' FROM orders
 `).run();
-db.prepare(`
+await db.prepare(`
   INSERT OR IGNORE INTO payments (order_id, method, amount, status)
   SELECT id, payment_method, total, CASE WHEN payment_method = 'Cash on delivery' THEN 'unpaid' ELSE 'pending' END
   FROM orders
 `).run();
-db.prepare(`
+await db.prepare(`
   INSERT OR IGNORE INTO shipping_zones (name, country, active, manual_quote)
   VALUES ('Cambodia', 'Cambodia', 1, 0), ('International', 'International', 0, 1)
 `).run();
-const cambodiaZone = db.prepare("SELECT id FROM shipping_zones WHERE name = 'Cambodia'").get();
-if (!db.prepare("SELECT id FROM shipping_methods WHERE zone_id = ? AND name = 'Cambodia Standard'").get(cambodiaZone.id)) {
-  db.prepare("INSERT INTO shipping_methods (zone_id, name, fee, free_threshold, active) VALUES (?, 'Cambodia Standard', 3.5, 50, 1)").run(cambodiaZone.id);
+const cambodiaZone = await db.prepare("SELECT id FROM shipping_zones WHERE name = 'Cambodia'").get();
+if (!await db.prepare("SELECT id FROM shipping_methods WHERE zone_id = ? AND name = 'Cambodia Standard'").get(cambodiaZone.id)) {
+  await db.prepare("INSERT INTO shipping_methods (zone_id, name, fee, free_threshold, active) VALUES (?, 'Cambodia Standard', 3.5, 50, 1)").run(cambodiaZone.id);
 }
 
-db.prepare(`
+await db.prepare(`
   INSERT OR IGNORE INTO discount_codes (code, discount_type, amount, minimum_subtotal)
   VALUES ('WELCOME10', 'percent', 10, 0), ('PANTRY5', 'fixed', 5, 30)
 `).run();
 
-db.prepare(`
+await db.prepare(`
   UPDATE products
   SET package_prices = CASE slug
     WHEN 'kampong-thom-raw-cashews' THEN '{"250g":12.5,"500g":22,"1kg":40}'
@@ -305,7 +368,7 @@ db.prepare(`
   WHERE package_prices = '{}' OR package_prices IS NULL
 `).run();
 
-db.prepare(`
+await db.prepare(`
   UPDATE products
   SET image = CASE
     WHEN slug = 'kampong-thom-raw-cashews' THEN '/images/cashew-raw-closeup.jpg'
@@ -323,7 +386,7 @@ db.prepare(`
   WHERE image LIKE 'https://images.unsplash.com/%' OR image LIKE '/images/cashew-%.svg'
 `).run();
 
-export function seedDatabase() {
+export async function seedDatabase() {
   const add = db.prepare(`
       INSERT OR IGNORE INTO products (slug, name, category, description, price, image, stock, rating, package_sizes, package_prices, ingredients, nutrition, featured)
       VALUES (@slug, @name, @category, @description, @price, @image, @stock, @rating, @package_sizes, @package_prices, @ingredients, @nutrition, @featured)
@@ -362,32 +425,36 @@ export function seedDatabase() {
       ["harvest-celebration-hamper", "Harvest Celebration Hamper", "Gift Sets", "Our most generous hamper — roasted favorites and sweet butters for a tableful.", 72, "/images/cashew-gift.jpg", 8, 4.9, ["7-piece"], { "7-piece": 72 }, "Variety of Cambodian cashew products", "See individual product labels", 0],
       ["sweet-and-salty-gift-set", "Sweet & Salty Gift Set", "Gift Sets", "Honey-roasted crunch meets sea-salt calm in one ready-to-give box.", 36, "/images/cashew-family.jpg", 19, 4.7, ["4-piece"], { "4-piece": 36 }, "Variety of Cambodian cashew products", "See individual product labels", 0]
     ];
-  const insertMany = db.transaction((rows) => rows.forEach((row) => add.run({
-    slug: row[0], name: row[1], category: row[2], description: row[3], price: row[4], image: row[5],
-    stock: row[6], rating: row[7], package_sizes: JSON.stringify(row[8]), package_prices: JSON.stringify(row[9]),
-    ingredients: row[10], nutrition: row[11], featured: row[12]
-  })));
-  insertMany(products);
-  db.prepare("UPDATE products SET discount_prices = '{\"200g\":11}' WHERE slug = 'smoked-paprika-cashews' AND discount_prices = '{}'").run();
+  const insertMany = db.transaction(async (rows) => {
+    for (const row of rows) {
+      await add.run({
+        slug: row[0], name: row[1], category: row[2], description: row[3], price: row[4], image: row[5],
+        stock: row[6], rating: row[7], package_sizes: JSON.stringify(row[8]), package_prices: JSON.stringify(row[9]),
+        ingredients: row[10], nutrition: row[11], featured: row[12]
+      });
+    }
+  });
+  await insertMany(products);
+  await db.prepare("UPDATE products SET discount_prices = '{\"200g\":11}' WHERE slug = 'smoked-paprika-cashews' AND discount_prices = '{}'").run();
 
-  db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
-  const missingBatches = db.prepare(`
+  await db.prepare("INSERT OR IGNORE INTO product_categories (name) SELECT DISTINCT category FROM products").run();
+  const missingBatches = await db.prepare(`
     SELECT p.id, p.stock FROM products p
     WHERE p.stock > 0 AND NOT EXISTS (SELECT 1 FROM product_batches b WHERE b.product_id = p.id)
   `).all();
   for (const product of missingBatches) {
-    const batch = db.prepare("INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity) VALUES (?, ?, ?, ?)")
+    const batch = await db.prepare("INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity) VALUES (?, ?, ?, ?)")
       .run(product.id, `OPENING-${product.id}`, product.stock, product.stock);
-    db.prepare("INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes) VALUES (?, ?, 'opening', ?, 'seed', 'Initial catalog stock')")
+    await db.prepare("INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes) VALUES (?, ?, 'opening', ?, 'seed', 'Initial catalog stock')")
       .run(product.id, batch.lastInsertRowid, product.stock);
   }
 
   const adminEmail = process.env.ADMIN_EMAIL ?? "admin@kroyacashew.com";
-  const admin = db.prepare("SELECT id FROM users WHERE email = ?").get(adminEmail);
+  const admin = await db.prepare("SELECT id FROM users WHERE email = ?").get(adminEmail);
   if (!admin) {
     const adminPassword = process.env.ADMIN_PASSWORD;
     if (!adminPassword) throw new Error("Set ADMIN_PASSWORD before initializing the admin account.");
-    db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')")
+    await db.prepare("INSERT OR IGNORE INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')")
       .run("KROYA Admin", adminEmail, bcrypt.hashSync(adminPassword, 12));
   }
 }

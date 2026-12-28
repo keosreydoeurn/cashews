@@ -1,6 +1,6 @@
 # KROYA CASHEW
 
-A responsive Cambodian cashew storefront with a React/Vite client and an Express + SQLite API.
+A responsive Cambodian cashew storefront with a React/Vite client and an Express API backed by local SQLite or Turso (libSQL).
 
 ## Run locally
 
@@ -13,7 +13,7 @@ Copy-Item server\.env.example server\.env
 npm run dev
 ```
 
-The storefront runs at <http://localhost:5173> and the API at <http://localhost:4000/api>. The SQLite database is created at `server/data/kroya.sqlite` on the first API start and seeded with sample products.
+The storefront runs at <http://localhost:5173> and the API at <http://localhost:4000/api>. Without Turso credentials, the API uses `server/data/kroya.sqlite`. When both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are set, it uses that Turso database instead. The schema and sample catalog are initialized on API startup.
 
 On first startup, the admin account is created using `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `server/.env`. There is no default admin password; configure a unique password before initializing a new database or deploying the app.
 
@@ -62,4 +62,4 @@ On first startup, the admin account is created using `ADMIN_EMAIL` and `ADMIN_PA
 - `/api/wholesale/inquiries` — wholesale quote requests
 - `/api/misc` — contact messages and newsletter signup
 
-For deployment, set `NODE_ENV=production`, `JWT_SECRET`, `ADMIN_PASSWORD`, `CLIENT_ORIGIN`, and `DATABASE_PATH`; use HTTPS, private database storage and a managed backup strategy.
+For deployment, set `NODE_ENV=production`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CLIENT_ORIGIN`, `TURSO_DATABASE_URL`, and `TURSO_AUTH_TOKEN`. Keep the token in your host's secret environment settings. Without Turso credentials, `DATABASE_PATH` can select a persistent local SQLite file. Use HTTPS and a managed backup strategy.

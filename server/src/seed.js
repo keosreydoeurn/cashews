@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { db, seedDatabase } from "./db.js";
 
-seedDatabase();
+await seedDatabase();
+await db.close();
 console.log("Database seeded successfully.");
-process.exit(0);

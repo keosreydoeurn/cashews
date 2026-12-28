@@ -2,12 +2,15 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, Package, Flame, Tag, Globe, Info, MapPin } from "lucide-react";
 import { api } from "../utils/api";
 import { useTranslation } from "../context/TranslationContext";
+import { useAuth } from "../context/AuthContext";
+import { Link } from "react-router-dom";
 
 export function Wholesale() {
   const { t } = useTranslation();
+  const { user } = useAuth();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ name: "", email: "", company: "", country: "", quantity: "", message: "" });
+  const [form, setForm] = useState({ company: "", country: "Cambodia", quantity: "", message: "" });
   const pageRef = useRef(null);
 
   useLayoutEffect(() => {
@@ -40,9 +43,10 @@ export function Wholesale() {
     setError("");
     setMessage("");
     try {
+      if (!user) return;
       const result = await api("/wholesale/inquiries", { method: "POST", body: form });
       setMessage(result.message);
-      setForm({ name: "", email: "", company: "", country: "", quantity: "", message: "" });
+      setForm({ company: "", country: "Cambodia", quantity: "", message: "" });
     } catch (e) { setError(e.message); }
   }
 
@@ -77,18 +81,18 @@ export function Wholesale() {
           <p className="eyebrow">{t("tellUsALittle")}</p>
           <h2>{t("requestConversation")}</h2>
           <p className="form-intro">{t("formIntro")}</p>
+          {!user && <div className="notice">Sign in or create an account to apply. Your application will use your account email. <Link to="/login?next=%2Fwholesale">Sign in</Link> · <Link to="/register?next=%2Fwholesale">Create account</Link></div>}
+          {user && <p className="small-muted">Applying as {user.name} ({user.email})</p>}
           {message && <div className="notice success">{message}</div>}
           {error && <div className="notice error">{error}</div>}
           <div className="form-grid wholesale-form-grid">
-            <label>{t("yourName")}<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-            <label>{t("workEmail")}<input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
             <label>{t("company")}<input required value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} /></label>
             <label>{t("country")}<select value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })}><option value="Cambodia">Cambodia</option><option value="United States">United States</option><option value="Australia">Australia</option><option value="France">France</option><option value="Singapore">Singapore</option><option value="Other">Other</option></select></label>
           </div>
           <label className="full">{t("estimatedQuantity")}<input required value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} placeholder="e.g., 50 cases/month" /></label>
           <div className="qty-chips">{quantityChips.map((chip) => <button type="button" key={chip} className={form.quantity === chip ? "is-active" : ""} onClick={() => setForm({ ...form, quantity: chip })}>{chip}</button>)}</div>
           <label className="full">{t("yourMessage")}<textarea required minLength="10" maxLength="2000" rows="4" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="Tell us about your business, preferred products, timeline and any questions..." /></label>
-          <button className="button button-dark" type="submit">{t("sendInquiry")} <ArrowRight size={16} /></button>
+          <button className="button button-dark" type="submit" disabled={!user}>{t("sendInquiry")} <ArrowRight size={16} /></button>
         </form>
       </section>
       <section className="wholesale-map">

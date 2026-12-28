@@ -1,13 +1,14 @@
 import { Router } from "express";
+import { asyncRouter } from "../async-router.js";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { db } from "../db.js";
-import { requireAdmin, requireAuth } from "../auth.js";
+import { getAuthenticatedUser, requireAdmin, requireAuth } from "../auth.js";
 
-const router = Router();
+const router = asyncRouter(Router());
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uploadDirectory = path.resolve(here, "..", "..", "data", "uploads");
 const expressRawImage = express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "5mb" });
@@ -50,22 +51,20 @@ const shape = (row) => row && ({
 const selectProducts = `SELECT id, slug, name, category, description, price, image, stock, reserved_stock, rating, package_sizes, package_prices, discount_prices, images, published, stock_threshold, ingredients, nutrition, featured, created_at AS createdAt,
   (SELECT COUNT(*) FROM product_reviews r WHERE r.product_id = products.id) AS reviewCount FROM products`;
 
-router.get("/", (req, res, next) => {
+router.get("/", async (req, res) => {
   const includeUnpublished = req.query.includeUnpublished === "true";
-  if (includeUnpublished) return requireAuth(req, res, (authError) => {
-    if (authError) return next(authError);
-    requireAdmin(req, res, (adminError) => {
-      if (adminError) return next(adminError);
-      listProducts(req, res, true);
-    });
-  });
-  listProducts(req, res, false);
+  if (includeUnpublished) {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: "Please sign in again to continue." });
+    if (user.role !== "admin") return res.status(403).json({ error: "Administrator access is required." });
+  }
+  await listProducts(req, res, includeUnpublished);
 });
 
-function listProducts(req, res, includeUnpublished) {
+async function listProducts(req, res, includeUnpublished) {
   const { q = "", category = "", sort = "popular", featured } = req.query;
-  let rows = db.prepare(`${selectProducts} WHERE name LIKE ? AND category LIKE ?${featured === "true" ? " AND featured = 1" : ""}${includeUnpublished ? "" : " AND published = 1"}`)
-    .all(`%${String(q).slice(0, 100)}%`, `%${String(category).slice(0, 60)}%`).map(shape);
+  let rows = (await db.prepare(`${selectProducts} WHERE name LIKE ? AND category LIKE ?${featured === "true" ? " AND featured = 1" : ""}${includeUnpublished ? "" : " AND published = 1"}`)
+    .all(`%${String(q).slice(0, 100)}%`, `%${String(category).slice(0, 60)}%`)).map(shape);
   if (sort === "price-asc") rows.sort((a, b) => a.price - b.price);
   else if (sort === "price-desc") rows.sort((a, b) => b.price - a.price);
   else if (sort === "newest") rows.sort((a, b) => b.id - a.id);
@@ -73,46 +72,48 @@ function listProducts(req, res, includeUnpublished) {
   res.json({ products: rows });
 }
 
-router.get("/:slug", (req, res, next) => {
-  const loadProduct = (includeUnpublished) => {
-    const row = db.prepare(`${selectProducts} WHERE slug = ?${includeUnpublished ? "" : " AND published = 1"}`).get(req.params.slug);
-    const product = shape(row);
-    if (!product) return res.status(404).json({ error: "Product not found." });
-    res.json({ product });
-  };
-  if (req.query.includeUnpublished !== "true") return loadProduct(false);
-  requireAuth(req, res, () => requireAdmin(req, res, () => loadProduct(true)));
+router.get("/:slug", async (req, res) => {
+  const includeUnpublished = req.query.includeUnpublished === "true";
+  if (includeUnpublished) {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: "Please sign in again to continue." });
+    if (user.role !== "admin") return res.status(403).json({ error: "Administrator access is required." });
+  }
+  const row = await db.prepare(`${selectProducts} WHERE slug = ?${includeUnpublished ? "" : " AND published = 1"}`).get(req.params.slug);
+  const product = shape(row);
+  if (!product) return res.status(404).json({ error: "Product not found." });
+  res.json({ product });
 });
 
-router.get("/:slug/reviews", (req, res) => {
-  const product = db.prepare("SELECT id FROM products WHERE slug = ?").get(req.params.slug);
+router.get("/:slug/reviews", async (req, res) => {
+  const product = await db.prepare("SELECT id FROM products WHERE slug = ?").get(req.params.slug);
   if (!product) return res.status(404).json({ error: "Product not found." });
-  const reviews = reviewsFor.all(product.id);
+  const reviews = await reviewsFor.all(product.id);
   const averageRating = reviews.length
     ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length
     : null;
   res.json({ reviews, averageRating, reviewCount: reviews.length });
 });
 
-router.post("/:slug/reviews", requireAuth, (req, res) => {
-  const product = db.prepare("SELECT id FROM products WHERE slug = ?").get(req.params.slug);
+router.post("/:slug/reviews", requireAuth, async (req, res) => {
+  const product = await db.prepare("SELECT id FROM products WHERE slug = ?").get(req.params.slug);
   if (!product) return res.status(404).json({ error: "Product not found." });
   const rating = Number(req.body.rating);
   const comment = String(req.body.comment ?? "").trim();
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: "Choose a rating from 1 to 5." });
   if (comment.length < 10 || comment.length > 1000) return res.status(400).json({ error: "Review text must be between 10 and 1,000 characters." });
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO product_reviews (product_id, user_id, rating, comment) VALUES (?, ?, ?, ?)
     ON CONFLICT(product_id, user_id) DO UPDATE SET rating = excluded.rating, comment = excluded.comment, created_at = CURRENT_TIMESTAMP
   `).run(product.id, req.user.id, rating, comment);
-  const reviews = reviewsFor.all(product.id);
+  const reviews = await reviewsFor.all(product.id);
   const averageRating = reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length;
-  db.prepare("UPDATE products SET rating = ? WHERE id = ?").run(averageRating, product.id);
+  await db.prepare("UPDATE products SET rating = ? WHERE id = ?").run(averageRating, product.id);
   res.status(201).json({ reviews, averageRating, reviewCount: reviews.length });
 });
 
-router.post("/:id/images", requireAuth, requireAdmin, expressRawImage, (req, res) => {
-  const product = db.prepare("SELECT id, image, images FROM products WHERE id = ?").get(req.params.id);
+router.post("/:id/images", requireAuth, requireAdmin, expressRawImage, async (req, res) => {
+  const product = await db.prepare("SELECT id, image, images FROM products WHERE id = ?").get(req.params.id);
   if (!product) return res.status(404).json({ error: "Product not found." });
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "Choose an image to upload." });
   const mime = req.headers["content-type"];
@@ -132,7 +133,7 @@ router.post("/:id/images", requireAuth, requireAdmin, expressRawImage, (req, res
   const imagePath = `/uploads/${filename}`;
   try {
     const updatedImages = [...images, imagePath];
-    db.prepare("UPDATE products SET images = ?, image = ? WHERE id = ?")
+    await db.prepare("UPDATE products SET images = ?, image = ? WHERE id = ?")
       .run(JSON.stringify(updatedImages), images.length ? product.image : imagePath, product.id);
     res.status(201).json({ image: imagePath, images: updatedImages });
   } catch (error) {
@@ -141,7 +142,7 @@ router.post("/:id/images", requireAuth, requireAdmin, expressRawImage, (req, res
   }
 });
 
-router.post("/", requireAuth, requireAdmin, (req, res) => {
+router.post("/", requireAuth, requireAdmin, async (req, res) => {
   const { name, category, description, ingredients = "", nutrition = "", packageSizes = ["250g"] } = req.body;
   const price = Number(req.body.price);
   const stock = Number(req.body.stock);
@@ -155,7 +156,7 @@ router.post("/", requireAuth, requireAdmin, (req, res) => {
   if (!slugBase) return res.status(400).json({ error: "Product name must include a letter or number." });
   let slug = slugBase;
   let suffix = 2;
-  while (db.prepare("SELECT id FROM products WHERE slug = ?").get(slug)) slug = `${slugBase}-${suffix++}`;
+  while (await db.prepare("SELECT id FROM products WHERE slug = ?").get(slug)) slug = `${slugBase}-${suffix++}`;
   const normalizedSizes = [...new Set(packageSizes.map((size) => size.trim()))];
   const packagePrices = req.body.packagePrices && typeof req.body.packagePrices === "object"
     ? req.body.packagePrices
@@ -171,8 +172,8 @@ router.post("/", requireAuth, requireAdmin, (req, res) => {
       return res.status(400).json({ error: `Enter a valid discount price below the regular price for ${size}.` });
     }
   }
-  const result = db.transaction(() => {
-    const inserted = db.prepare(`
+  const result = await db.transaction(async () => {
+    const inserted = await db.prepare(`
       INSERT INTO products (slug, name, category, description, price, image, stock, package_sizes, package_prices, discount_prices, images, ingredients, nutrition, featured, published, stock_threshold)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -182,21 +183,21 @@ router.post("/", requireAuth, requireAdmin, (req, res) => {
       req.body.featured ? 1 : 0, req.body.published === false ? 0 : 1,
       Number.isInteger(Number(req.body.stockThreshold)) && Number(req.body.stockThreshold) >= 0 ? Number(req.body.stockThreshold) : 10
     );
-    db.prepare("INSERT OR IGNORE INTO product_categories (name) VALUES (?)").run(category.trim());
+    await db.prepare("INSERT OR IGNORE INTO product_categories (name) VALUES (?)").run(category.trim());
     if (stock > 0) {
-      const batch = db.prepare("INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity) VALUES (?, ?, ?, ?)")
+      const batch = await db.prepare("INSERT INTO product_batches (product_id, batch_code, quantity, remaining_quantity) VALUES (?, ?, ?, ?)")
         .run(inserted.lastInsertRowid, `OPENING-${inserted.lastInsertRowid}`, stock, stock);
-      db.prepare("INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes, created_by) VALUES (?, ?, 'opening', ?, 'product', 'Initial product stock', ?)")
+      await db.prepare("INSERT INTO inventory_movements (product_id, batch_id, movement_type, quantity_delta, reference_type, notes, created_by) VALUES (?, ?, 'opening', ?, 'product', 'Initial product stock', ?)")
         .run(inserted.lastInsertRowid, batch.lastInsertRowid, stock, req.user.id);
     }
     return inserted;
   })();
-  const insertedProduct = db.prepare(`${selectProducts} WHERE id = ?`).get(result.lastInsertRowid);
+  const insertedProduct = await db.prepare(`${selectProducts} WHERE id = ?`).get(result.lastInsertRowid);
   res.status(201).json({ product: shape(insertedProduct) });
 });
 
-router.patch("/:id", requireAuth, requireAdmin, (req, res) => {
-  const existing = db.prepare("SELECT * FROM products WHERE id = ?").get(req.params.id);
+router.patch("/:id", requireAuth, requireAdmin, async (req, res) => {
+  const existing = await db.prepare("SELECT * FROM products WHERE id = ?").get(req.params.id);
   if (!existing) return res.status(404).json({ error: "Product not found." });
   if (req.body.stock !== undefined) return res.status(400).json({ error: "Use the inventory adjustment workflow to change stock." });
   const fields = {
@@ -240,13 +241,13 @@ router.patch("/:id", requireAuth, requireAdmin, (req, res) => {
     if (req.body.images[0]) updates.image = req.body.images[0];
   }
   const columns = Object.keys(updates);
-  if (columns.length) db.prepare(`UPDATE products SET ${columns.map((key) => `${key} = @${key}`).join(", ")} WHERE id = @id`).run({ ...updates, id: existing.id });
-  if (updates.category) db.prepare("INSERT OR IGNORE INTO product_categories (name) VALUES (?)").run(updates.category);
-  res.json({ product: shape(db.prepare(`${selectProducts} WHERE id = ?`).get(existing.id)) });
+  if (columns.length) await db.prepare(`UPDATE products SET ${columns.map((key) => `${key} = @${key}`).join(", ")} WHERE id = @id`).run({ ...updates, id: existing.id });
+  if (updates.category) await db.prepare("INSERT OR IGNORE INTO product_categories (name) VALUES (?)").run(updates.category);
+  res.json({ product: shape(await db.prepare(`${selectProducts} WHERE id = ?`).get(existing.id)) });
 });
 
-router.delete("/:id", requireAuth, requireAdmin, (req, res) => {
-  const result = db.prepare("UPDATE products SET published = 0 WHERE id = ?").run(req.params.id);
+router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
+  const result = await db.prepare("UPDATE products SET published = 0 WHERE id = ?").run(req.params.id);
   if (!result.changes) return res.status(404).json({ error: "Product not found." });
   res.json({ archived: true });
 });
