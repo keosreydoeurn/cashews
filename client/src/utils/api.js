@@ -1,12 +1,11 @@
-const API_URL = __API_URL__;
+const API_URL = "/api";
+const apiUrl = (path) => `${API_URL}${path.startsWith("/") ? path : `/${path}`}`;
 
-export const assetUrl = (path) => typeof path === "string" && path.startsWith("/uploads/")
-  ? new URL(path, API_URL).toString()
-  : path;
+export const assetUrl = (path) => path;
 
 export async function api(path, options = {}) {
   const token = localStorage.getItem("kroya_token");
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(apiUrl(path), {
     ...options,
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -23,7 +22,7 @@ export async function api(path, options = {}) {
 
 export async function uploadImage(path, file) {
   const token = localStorage.getItem("kroya_token");
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(apiUrl(path), {
     method: "POST",
     headers: {
       "Content-Type": file.type,
@@ -38,7 +37,7 @@ export async function uploadImage(path, file) {
 
 export async function downloadFile(path) {
   const token = localStorage.getItem("kroya_token");
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(apiUrl(path), {
     headers: token ? { Authorization: `Bearer ${token}` } : {}
   });
   if (!response.ok) {
@@ -59,7 +58,7 @@ export async function downloadFile(path) {
 
 export async function fetchFileUrl(path) {
   const token = localStorage.getItem("kroya_token");
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(apiUrl(path), {
     headers: token ? { Authorization: `Bearer ${token}` } : {}
   });
   if (!response.ok) {
