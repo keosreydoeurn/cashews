@@ -159,7 +159,7 @@ export function Checkout() {
       <div className="success-icon"><Check /></div>
       <p className="eyebrow">A LITTLE SOMETHING TO LOOK FORWARD TO</p>
       <h1>Thank you, {form.name.split(" ")[0]}.</h1>
-      <p>Your order <strong>#{done.id}</strong> is confirmed. We'll be in touch as it makes its way to you.</p>
+      <p>Your order <strong>#{done.orderNumber ?? done.id}</strong> is confirmed. We'll be in touch as it makes its way to you.</p>
       <span className="status-pill">Cash on delivery · {done.status}</span>
       <Link className="button button-dark" to={`/track-order/${done.id}`}>Track this order <ArrowRight size={16} /></Link>
     </div>

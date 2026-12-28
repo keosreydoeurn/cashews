@@ -14,7 +14,7 @@ export function OrderHistory({ orders, loading = false }) {
           <thead><tr><th>Order</th><th>Date</th><th>Good things</th><th>Total</th><th>Status</th><th>Track</th></tr></thead>
           <tbody>{safeOrders.map((order) => (
             <tr key={order.id}>
-              <td>#{order.id}</td>
+              <td>#{order.orderNumber ?? order.id}</td>
               <td>{new Date(order.createdAt).toLocaleDateString()}</td>
               <td>{order.items.map((item) => `${item.name} · ${item.packageSize} × ${item.quantity}`).join(", ")}</td>
               <td>{format(order.total)}</td>

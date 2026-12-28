@@ -29,7 +29,7 @@ export function OrderTracking() {
     <div className="section tracking-page">
       <Link to="/account" className="underlined"><ArrowLeft size={15} /> My account</Link>
       <p className="eyebrow">ORDER UPDATE</p>
-      <h1>Your order <em>#{order.id}</em></h1>
+      <h1>Your order <em>#{order.orderNumber ?? order.id}</em></h1>
       <p>Placed {new Date(order.createdAt).toLocaleString()} · {order.paymentMethod}</p>
       {order.status === "cancelled" || order.status === "refunded" ? (
         <div className="notice error">This order is {order.status}. Contact our team if you have questions.</div>

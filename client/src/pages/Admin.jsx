@@ -7,6 +7,19 @@ import { api, asArray, downloadFile, uploadImage, fetchFileUrl } from "../utils/
 import { cashewImage } from "../utils/imageUtils";
 
 function roundMoney(value) { return Math.round((Number(value) + Number.EPSILON) * 100) / 100; }
+function displayText(value) {
+  if (value === null || value === undefined) return "";
+  if (["string", "number", "boolean"].includes(typeof value)) return String(value);
+  if (Array.isArray(value)) return String(value.length);
+  if (typeof value === "object") return String(value.name ?? value.label ?? value.count ?? value.total ?? "");
+  return "";
+}
+function countValue(value) {
+  if (Array.isArray(value)) return value.length;
+  const scalar = value && typeof value === "object" ? value.count ?? value.total : value;
+  const count = Number(scalar);
+  return Number.isFinite(count) ? count : 0;
+}
 
 const TABS = ["overview", "products", "inventory", "orders", "customers", "payments", "shipping", "marketing", "reports", "inquiries", "contacts", "subscribers"];
 
@@ -38,7 +51,7 @@ function renderTabContent(tab, data, state, handlers) {
       const pendingOrders = data.pendingOrders ?? 0;
       const completedOrders = data.completedOrders ?? 0;
       const customers = data.customers ?? 0;
-      const products = data.products ?? 0;
+      const products = countValue(data.products);
       const lowStockCount = data.lowStock?.length ?? 0;
       const series = data.series ?? [];
       const bestSelling = data.bestSelling ?? [];
@@ -47,7 +60,7 @@ function renderTabContent(tab, data, state, handlers) {
       return (
         <>
           <div className="metric-grid">
-            {[["Total revenue", format(sales)], ["Total orders", orders], ["Pending orders", pendingOrders], ["Completed orders", completedOrders], ["Customers", customers], ["Products", products], ["Low stock alerts", lowStockCount]].map(([label, value]) => <div className="metric-card" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+            {[["Total revenue", format(sales)], ["Total orders", orders], ["Pending orders", pendingOrders], ["Completed orders", completedOrders], ["Customers", customers], ["Products", products], ["Low stock alerts", lowStockCount]].map(([label, value]) => <div className="metric-card" key={label}><span>{label}</span><strong>{displayText(value)}</strong></div>)}
           </div>
           <div className="admin-two-col">
              <section className="admin-panel">
@@ -63,12 +76,12 @@ function renderTabContent(tab, data, state, handlers) {
             </section>
             <section className="admin-panel">
               <h2>Best sellers</h2>
-              {bestSelling.length ? bestSelling.map((product) => <div className="low-stock" key={product.productId ?? product.name}><span>{product.name}</span><strong>{product.units} sold</strong><small>{format(product.revenue)}</small></div>) : <p>Product performance will appear after the first order.</p>}
+              {bestSelling.length ? bestSelling.map((product) => <div className="low-stock" key={product.productId ?? product.name}><span>{displayText(product.name)}</span><strong>{product.units} sold</strong><small>{format(product.revenue)}</small></div>) : <p>Product performance will appear after the first order.</p>}
             </section>
           </div>
              <section className="admin-panel">
                <h2>Low-stock alerts</h2>
-               {lowStock.length ? lowStock.map((product) => <div className="low-stock" key={product.id}><span>{product.name}</span><strong>{product.availableStock} available · threshold {product.threshold}</strong><button onClick={() => setTab("inventory")}>Manage stock</button></div>) : <p>Nothing is below its configured stock threshold.</p>}
+               {lowStock.length ? lowStock.map((product) => <div className="low-stock" key={product.id}><span>{displayText(product.name)}</span><strong>{product.availableStock} available · threshold {product.threshold}</strong><button onClick={() => setTab("inventory")}>Manage stock</button></div>) : <p>Nothing is below its configured stock threshold.</p>}
              </section>
         </>
       );
@@ -81,7 +94,7 @@ function renderTabContent(tab, data, state, handlers) {
             <section className="admin-panel">
               <h2>Products & availability</h2>
                <div className="admin-product-list">
-                 {data.products?.map((product) => <div key={product.id}><img src={cashewImage(product)} alt="" /><span><b>{product.name}</b><small>{product.category} · {format(product.price)} · {product.published ? "Visible in shop" : "Hidden from shop"}</small></span><strong>{product.availableStock ?? product.stock} available</strong><button onClick={() => handlers.beginEditProduct(product)}>Edit</button><button onClick={() => handlers.toggleProductPublished(product)}>{product.published ? "Hide from shop" : "Publish to shop"}</button><button onClick={() => handlers.archiveProduct(product)}>Archive</button><label className="upload-control">Add images<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => handlers.uploadProductImages(product, event)} /></label></div>)}
+                 {data.products?.map((product) => <div key={product.id}><img src={cashewImage(product)} alt="" /><span><b>{displayText(product.name)}</b><small>{displayText(product.category)} · {format(product.price)} · {product.published ? "Visible in shop" : "Hidden from shop"}</small></span><strong>{displayText(product.availableStock ?? product.stock)} available</strong><button onClick={() => handlers.beginEditProduct(product)}>Edit</button><button onClick={() => handlers.toggleProductPublished(product)}>{product.published ? "Hide from shop" : "Publish to shop"}</button><button onClick={() => handlers.archiveProduct(product)}>Archive</button><label className="upload-control">Add images<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => handlers.uploadProductImages(product, event)} /></label></div>)}
                </div>
             </section>
             <ProductForm 
@@ -322,7 +335,7 @@ function renderTabContent(tab, data, state, handlers) {
           <div className="metric-grid">
             <div className="metric-card"><span>Orders in period</span><strong>{data.sales?.orders ?? 0}</strong></div>
             <div className="metric-card"><span>Revenue in period</span><strong>{format(data.sales?.revenue ?? 0)}</strong></div>
-            <div className="metric-card"><span>Products</span><strong>{data.inventory?.products ?? 0}</strong></div>
+            <div className="metric-card"><span>Products</span><strong>{displayText(countValue(data.inventory?.products))}</strong></div>
             <div className="metric-card"><span>Low stock</span><strong>{data.inventory?.lowStock ?? 0}</strong></div>
           </div>
           <div className="admin-two-col">
@@ -567,6 +580,7 @@ export function Admin() {
   const [discountForm, setDiscountForm] = useState({ code: "", type: "percent", amount: "", minimumSubtotal: "0", expiresAt: "", maxRedemptions: "" });
   const [campaignForm, setCampaignForm] = useState({ name: "", description: "" });
   const [bannerForm, setBannerForm] = useState({ title: "", subtitle: "", imagePath: "", linkUrl: "/shop", sortOrder: "0" });
+  const loadRequestRef = useRef(0);
 
   useEffect(() => () => {
     receiptUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
@@ -574,11 +588,12 @@ export function Admin() {
   }, []);
 
   async function load(section = tab) {
+    const requestId = ++loadRequestRef.current;
     try {
       let next;
       if (section === "overview") next = await api(`/admin/overview?period=${period}`);
       else if (section === "products") {
-        const [catalog, categories] = await Promise.all([api("/products?includeUnpublished=true"), api("/admin/categories")]);
+        const [catalog, categories] = await Promise.all([api("/products?includeUnpublished=true&sort=newest"), api("/admin/categories")]);
         next = { ...catalog, ...categories };
       } else if (section === "inventory") {
         const [inventory, history] = await Promise.all([api("/admin/inventory"), api("/admin/inventory/movements")]);
@@ -596,13 +611,15 @@ export function Admin() {
       else if (section === "inquiries") next = await api("/admin/inquiries");
       else if (section === "contacts") next = await api("/admin/contact-messages");
       else next = await api("/admin/subscribers");
-      const arrayFields = ["series", "bestSelling", "lowStock", "products", "categories", "batches", "movements", "orders", "customers", "payments", "zones", "methods", "topProducts", "inquiries", "messages", "subscribers", "discountCodes", "campaigns", "banners"];
+      if (requestId !== loadRequestRef.current) return;
+      const arrayFields = ["series", "bestSelling", "lowStock", "categories", "batches", "movements", "orders", "customers", "payments", "zones", "methods", "topProducts", "inquiries", "messages", "subscribers", "discountCodes", "campaigns", "banners"];
       const normalized = { ...(next && typeof next === "object" && !Array.isArray(next) ? next : {}) };
       for (const field of arrayFields) normalized[field] = asArray(normalized, field);
+      if (section === "products" || section === "inventory") normalized.products = asArray(normalized, "products");
       normalized.orders = normalized.orders.map((order) => ({ ...order, items: asArray(order?.items, "items") }));
       setData(normalized);
       setError("");
-    } catch (e) { setError(e.message); }
+    } catch (e) { if (requestId === loadRequestRef.current) setError(e.message); }
   }
 
   useEffect(() => { if (user?.role === "admin") load(); }, [tab, user?.id, period]);
@@ -902,7 +919,7 @@ export function Admin() {
       <aside className="admin-sidebar">
         <Link to="/" className="admin-brand"><span className="brand-mark">K</span><span>KROYA<small>ADMIN</small></span></Link>
         <p className="admin-sidebar-label">BUSINESS MANAGEMENT</p>
-        <nav className="admin-sidebar-nav" aria-label="Admin sections">{TABS.map((name) => <button className={tab === name ? "active" : ""} aria-current={tab === name ? "page" : undefined} key={name} onClick={() => { setData({}); setTab(name); setNotice(""); setError(""); }}>{name}</button>)}</nav>
+        <nav className="admin-sidebar-nav" aria-label="Admin sections">{TABS.map((name) => <button className={tab === name ? "active" : ""} aria-current={tab === name ? "page" : undefined} key={name} onClick={() => { loadRequestRef.current += 1; setData({}); setTab(name); setNotice(""); setError(""); }}>{name}</button>)}</nav>
         <section className="admin-profile" aria-label="Admin account">
           <span className="admin-profile-avatar">{user.name.trim().charAt(0).toUpperCase()}</span>
           <div className="admin-profile-details"><strong>{user.name}</strong><small>{user.email}</small><span>Administrator</span></div>

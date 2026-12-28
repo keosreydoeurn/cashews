@@ -4,8 +4,9 @@ import { db } from "../db.js";
 import { requireAdmin, requireAuth } from "../auth.js";
 
 const router = asyncRouter(Router());
+const userOrderNumber = `(SELECT COUNT(*) FROM orders earlier WHERE earlier.user_id = orders.user_id AND earlier.id <= orders.id)`;
 const getOrder = db.prepare(`
-  SELECT id, user_id AS userId, status, subtotal, shipping, total, currency,
+  SELECT id, ${userOrderNumber} AS orderNumber, user_id AS userId, status, subtotal, shipping, total, currency,
          payment_method AS paymentMethod, shipping_address AS shippingAddress,
          discount_code AS discountCode, discount_amount AS discountAmount,
          tracking_number AS trackingNumber, delivery_staff_name AS deliveryStaffName,
@@ -197,7 +198,7 @@ router.post("/", requireAuth, async (req, res) => {
 
 router.get("/mine", requireAuth, async (req, res) => {
   const orders = await db.prepare(`
-    SELECT id, user_id AS userId, status, subtotal, shipping, total, currency,
+    SELECT id, ${userOrderNumber} AS orderNumber, user_id AS userId, status, subtotal, shipping, total, currency,
            payment_method AS paymentMethod, shipping_address AS shippingAddress,
            discount_code AS discountCode, discount_amount AS discountAmount,
            tracking_number AS trackingNumber, delivery_staff_name AS deliveryStaffName,
@@ -209,7 +210,7 @@ router.get("/mine", requireAuth, async (req, res) => {
 
 router.get("/mine/:id", requireAuth, async (req, res) => {
   const order = await db.prepare(`
-    SELECT id, user_id AS userId, status, subtotal, shipping, total, currency,
+    SELECT id, ${userOrderNumber} AS orderNumber, user_id AS userId, status, subtotal, shipping, total, currency,
            payment_method AS paymentMethod, shipping_address AS shippingAddress,
            discount_code AS discountCode, discount_amount AS discountAmount,
            tracking_number AS trackingNumber, delivery_staff_name AS deliveryStaffName,
