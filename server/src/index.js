@@ -16,6 +16,7 @@ import miscRoutes from "./routes/misc.routes.js";
 
 await seedDatabase();
 const app = express();
+app.set("trust proxy", 1);
 const uploadsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "uploads");
 app.disable("x-powered-by");
 app.use(helmet());
